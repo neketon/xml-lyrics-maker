@@ -159,7 +159,17 @@ button:disabled { background: #262636; color: #555; cursor: not-allowed; }
   flex-shrink: 0;
   white-space: nowrap;
 }
-
+.label-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+}
+.toggle-inline { margin-top: 0; gap: 0.45rem; }
+.toggle-inline .toggle-slider { width: 34px; height: 20px; }
+.toggle-inline .toggle-slider::after { width: 14px; height: 14px; top: 3px; left: 3px; }
+.toggle-inline input:checked + .toggle-slider::after { transform: translateX(14px); }
+.toggle-inline .toggle-label { font-size: 0.78rem; font-weight: 500; color: #8a8aa8; }
 .status.info {
   background: rgba(139, 92, 246, 0.12);
   color: #a78bfa;
