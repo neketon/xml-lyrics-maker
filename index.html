@@ -46,14 +46,20 @@
 
     <section class="card options">
       <div>
-        <label for="framesPerWord">Кадров на чанк</label>
+        <label for="framesPerWord">Кадров на шаг</label>
         <input type="number" id="framesPerWord" value="10" min="1" max="120" />
         <p class="hint">10 кадров @ 30 fps ≈ 333 мс</p>
       </div>
       <div>
-        <label for="shortWords">Короткие слова (через запятую)</label>
-        <input type="text" id="shortWords" value="в,во,на,и,а,но,с,со,к,ко,у,о,об,обо,по,за,из,изо,от,ото,до,же,ли,бы,не,ни,для,при,про,над,под,без,через,между,перед,или,либо" />
-        <p class="hint">Приклеиваются к следующему слову</p>
+        <label class="toggle">
+          <input type="checkbox" id="syllableMode" />
+          <span class="toggle-slider"></span>
+          <span class="toggle-label">Разбиение по слогам</span>
+        </label>
+        <p class="hint">
+          Слова из 1 буквы (<code>в</code>, <code>к</code>, <code>а</code>, <code>и</code>)
+          приклеиваются к следующему. Все остальные — отдельные слова.
+        </p>
       </div>
     </section>
 
