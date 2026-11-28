@@ -2,7 +2,7 @@
 
 const $ = (id) => document.getElementById(id);
 let generatedBlob = null;
-let lastXmlDoc = null;   // последний собранный XML-документ (для «Применить имя»)
+let lastXmlDoc = null;
 
 // ------------------------------------------------------------------
 // Встроенный шаблон по умолчанию
@@ -50,7 +50,7 @@ Exported: 2026-11-25 11:25 PM
 </scene>`;
 
 // ------------------------------------------------------------------
-// Подписки на события
+// События
 // ------------------------------------------------------------------
 $('generateBtn').addEventListener('click', generate);
 $('downloadBtn').addEventListener('click', download);
@@ -58,57 +58,81 @@ $('lowercaseBtn').addEventListener('click', toLowercase);
 $('downloadTemplateBtn').addEventListener('click', downloadTemplate);
 $('applyNameBtn').addEventListener('click', applyProjectName);
 $('xmlFile').addEventListener('change', handleTemplateChange);
+$('resetFileBtn').addEventListener('click', () => {
+  $('xmlFile').value = '';
+  handleTemplateChange();
+});
 
 // ------------------------------------------------------------------
-// Загрузка шаблона → подставляем title в поле
+// Детект режима при загрузке / сбросе файла
 // ------------------------------------------------------------------
 async function handleTemplateChange() {
   const fi = $('xmlFile');
   try {
-    if (!fi.files.length) {
-      const doc = new DOMParser().parseFromString(DEFAULT_TEMPLATE, 'application/xml');
-      const t = doc.querySelector('scene')?.getAttribute('title') || 'Шаблон';
-      $('projectName').value = t;
-      return;
-    }
-    const text = await fi.files[0].text();
+    const text = fi.files.length ? await fi.files[0].text() : DEFAULT_TEMPLATE;
     const doc = new DOMParser().parseFromString(text, 'application/xml');
+    if (doc.querySelector('parsererror')) throw new Error('битый XML');
+
     const t = doc.querySelector('scene')?.getAttribute('title');
     if (t) $('projectName').value = t;
-  } catch (_) {
-    // Тихо игнорируем — если файл битый, генерация всё равно покажет ошибку
+
+    const textLayers = [...doc.querySelectorAll('scene > text')];
+    const withContent = textLayers.filter(l =>
+      (l.querySelector('content')?.textContent || '').trim().length > 0
+    );
+
+    const prefilled = withContent.length >= 2;
+
+    $('resetFileBtn').hidden = !fi.files.length;
+    $('lyrics').disabled = prefilled;
+    $('framesPerWord').disabled = prefilled;
+
+    if (prefilled) {
+      $('lyrics').value = '';
+      $('lyrics').placeholder =
+        `Не требуется — в шаблоне найдено ${withContent.length} строк текста.`;
+      $('framesHint').textContent = 'Не применимо — тайминг берётся из слоёв.';
+      showStatus(
+        `Режим «слои из шаблона»: ${withContent.length} строк. ` +
+        `Тайминг каждой строки делится поровну на слова/слоги.`,
+        'info'
+      );
+    } else {
+      $('lyrics').placeholder =
+        'потому что любовь повсюду:\nв каждой клетке, в каждом звуке\n' +
+        'в истошном крике, в водосточном\nлюбви нет только в фильмах про\nлюбовь, твою любовь';
+      $('framesHint').textContent = '10 кадров @ 30 fps ≈ 333 мс';
+      showStatus('', '');
+    }
+  } catch (err) {
+    $('lyrics').disabled = false;
+    $('framesPerWord').disabled = false;
+    $('resetFileBtn').hidden = !fi.files.length;
+    showStatus('Не удалось прочитать файл: ' + err.message, 'error');
   }
 }
 
 // ------------------------------------------------------------------
-// Кнопка: убрать заглавные буквы
+// Кнопки
 // ------------------------------------------------------------------
 function toLowercase() {
   const ta = $('lyrics');
-  if (!ta.value) return;
+  if (!ta.value || ta.disabled) return;
   ta.value = ta.value.toLowerCase();
   ta.focus();
   ta.setSelectionRange(ta.value.length, ta.value.length);
 }
 
-// ------------------------------------------------------------------
-// Кнопка: скачать встроенный шаблон
-// ------------------------------------------------------------------
 function downloadTemplate() {
-  const blob = new Blob([DEFAULT_TEMPLATE], { type: 'application/xml' });
-  triggerDownload(blob, 'template-default.xml');
+  triggerDownload(new Blob([DEFAULT_TEMPLATE], { type: 'application/xml' }), 'template-default.xml');
 }
 
-// ------------------------------------------------------------------
-// Кнопка: применить имя к уже сгенерированному XML
-// ------------------------------------------------------------------
 function applyProjectName() {
   const name = ($('projectName').value || '').trim();
   if (!name) return showStatus('Введите имя проекта', 'error');
-  if (!lastXmlDoc) return showStatus('Сначала сгенерируйте XML — имя подставится автоматически', 'info');
+  if (!lastXmlDoc) return showStatus('Сначала сгенерируйте XML', 'info');
   const scene = lastXmlDoc.querySelector('scene');
   if (!scene) return showStatus('В документе нет <scene>', 'error');
-
   scene.setAttribute('title', name);
   generatedBlob = serializeToBlob(lastXmlDoc);
   $('downloadBtn').disabled = false;
@@ -116,7 +140,7 @@ function applyProjectName() {
 }
 
 // ------------------------------------------------------------------
-// Главная функция генерации
+// Генерация
 // ------------------------------------------------------------------
 async function generate() {
   generatedBlob = null;
@@ -124,102 +148,132 @@ async function generate() {
   $('downloadBtn').disabled = true;
 
   try {
-    // --- 1. Входные данные ---
     const fileInput = $('xmlFile');
     const xmlText = fileInput.files.length
       ? await fileInput.files[0].text()
       : DEFAULT_TEMPLATE;
 
-    const lyricsText = $('lyrics').value.trim();
-    if (!lyricsText) throw new Error('Введите текст песни');
-
     const projectName = ($('projectName').value || '').trim() || 'Lyrics Animation';
-    const framesPerChunk = clampInt($('framesPerWord').value, 1, 120, 10);
-    const shortWords = $('shortWords').value
-      .split(',').map(s => s.trim().toLowerCase()).filter(Boolean);
+    const syllableMode = $('syllableMode').checked;
 
-    // --- 2. Парсим XML ---
-    const parser = new DOMParser();
-    const xmlDoc = parser.parseFromString(xmlText, 'application/xml');
-    const parseErr = xmlDoc.querySelector('parsererror');
-    if (parseErr) throw new Error('Ошибка парсинга XML: ' + parseErr.textContent.slice(0, 200));
+    const xmlDoc = new DOMParser().parseFromString(xmlText, 'application/xml');
+    const perr = xmlDoc.querySelector('parsererror');
+    if (perr) throw new Error('Ошибка парсинга XML: ' + perr.textContent.slice(0, 200));
 
     const scene = xmlDoc.querySelector('scene');
     if (!scene) throw new Error('Не найден элемент <scene>');
-
-    // Имя проекта применяем сразу при сборке
     scene.setAttribute('title', projectName);
 
-    const fps = parseInt(scene.getAttribute('fps'), 10) || 30;
-    const frameMs = 1000 / fps;
-    const chunkMs = frameMs * framesPerChunk;
+    const textLayers = [...scene.querySelectorAll('text')];
+    const withContent = textLayers.filter(l =>
+      (l.querySelector('content')?.textContent || '').trim().length > 0
+    );
+    if (!withContent.length)
+      throw new Error('В шаблоне нет <text>-слоя с содержимым');
 
-    // --- 3. Слой-образец ---
-    const templateLayer = scene.querySelector('text');
-    if (!templateLayer) throw new Error('В шаблоне нет <text>-слоя');
-    if (!templateLayer.querySelector('content'))
-      throw new Error('В текстовом слое нет <content>');
-
-    // --- 4. Разбиваем текст на чанки ---
-    const lines = lyricsText.split('\n').map(l => l.trim()).filter(Boolean);
-    if (!lines.length) throw new Error('Текст пуст');
-
-    const plan = lines.map(line => {
-      const words = line.split(/\s+/).filter(Boolean);
-      return splitIntoChunks(words, shortWords);
-    });
-
-    // --- 5. План слоёв ---
+    const prefilledMode = withContent.length >= 2;
     const layers = [];
-    let currentMs = 0;
     let layerId = nextLayerId(scene);
 
-    for (const chunks of plan) {
-      let accumulated = '';
-      for (const chunk of chunks) {
-        accumulated = accumulated ? accumulated + ' ' + chunk : chunk;
-        const startTime = Math.round(currentMs);
-        currentMs += chunkMs;
-        const endTime = Math.round(currentMs) - 1;
-        layers.push({ id: layerId++, text: accumulated, startTime, endTime });
+    // -------- РЕЖИМ А: слои из шаблона --------
+    if (prefilledMode) {
+      const originalTotal = parseInt(scene.getAttribute('totalTime'), 10) || 0;
+
+      for (const src of withContent) {
+        const content = src.querySelector('content').textContent.trim();
+        if (!content) continue;
+
+        const startTime = parseInt(src.getAttribute('startTime'), 10) || 0;
+        const endTime = parseInt(src.getAttribute('endTime'), 10) || (startTime + 1000);
+        const duration = Math.max(1, endTime - startTime);
+
+        const steps = lineSteps(content, syllableMode);
+        if (!steps.length) continue;
+
+        const stepDur = duration / steps.length;
+
+        for (let i = 0; i < steps.length; i++) {
+          const text = steps[i];
+          const st = Math.round(startTime + i * stepDur);
+          const et = Math.round(startTime + (i + 1) * stepDur) - 1;
+
+          const node = src.cloneNode(true);
+          node.setAttribute('id', String(layerId++));
+          node.setAttribute('startTime', String(st));
+          node.setAttribute('endTime', String(et));
+          node.setAttribute('label', text.length > 60 ? text.slice(0, 60) + '…' : text);
+          node.querySelector('content').textContent = text;
+          scene.appendChild(node);
+          layers.push({ id: layerId - 1, text, startTime: st, endTime: et });
+        }
+      }
+
+      // удаляем оригиналы
+      withContent.forEach(l => l.remove());
+
+      // totalTime не уменьшаем — только расширяем, если надо
+      const maxEnd = Math.max(...layers.map(l => l.endTime)) + 1;
+      scene.setAttribute('totalTime', String(Math.max(originalTotal, maxEnd)));
+      // аудио не трогаем — тайминги уже выстроены пользователем
+    }
+    // -------- РЕЖИМ Б: ручной ввод --------
+    else {
+      const lyricsText = $('lyrics').value.trim();
+      if (!lyricsText)
+        throw new Error('Введите текст песни (или загрузите шаблон с несколькими слоями)');
+
+      const framesPerChunk = clampInt($('framesPerWord').value, 1, 120, 10);
+      const fps = parseInt(scene.getAttribute('fps'), 10) || 30;
+      const frameMs = 1000 / fps;
+      const chunkMs = frameMs * framesPerChunk;
+
+      const templateLayer = withContent[0];
+      const lines = lyricsText.split('\n').map(l => l.trim()).filter(Boolean);
+      if (!lines.length) throw new Error('Текст пуст');
+
+      let currentMs = 0;
+      for (const line of lines) {
+        const steps = lineSteps(line, syllableMode);
+        for (const text of steps) {
+          const st = Math.round(currentMs);
+          currentMs += chunkMs;
+          const et = Math.round(currentMs) - 1;
+          layers.push({ id: layerId++, text, startTime: st, endTime: et });
+        }
+      }
+
+      scene.querySelectorAll('text').forEach(t => t.remove());
+      for (const layer of layers) {
+        const node = templateLayer.cloneNode(true);
+        node.setAttribute('id', String(layer.id));
+        node.setAttribute('startTime', String(layer.startTime));
+        node.setAttribute('endTime', String(layer.endTime));
+        node.setAttribute('label', layer.text.length > 60 ? layer.text.slice(0, 60) + '…' : layer.text);
+        node.querySelector('content').textContent = layer.text;
+        scene.appendChild(node);
+      }
+
+      const totalTime = layers.length ? layers[layers.length - 1].endTime + 1 : 0;
+      scene.setAttribute('totalTime', String(totalTime));
+      const audio = scene.querySelector('audio');
+      if (audio) {
+        const audioEnd = parseInt(audio.getAttribute('endTime'), 10) || totalTime;
+        audio.setAttribute('endTime', String(Math.min(audioEnd, totalTime)));
       }
     }
 
-    // --- 6. Собираем XML ---
-    scene.querySelectorAll('text').forEach(t => t.remove());
-
-    for (const layer of layers) {
-      const node = templateLayer.cloneNode(true);
-      node.setAttribute('id', String(layer.id));
-      node.setAttribute('startTime', String(layer.startTime));
-      node.setAttribute('endTime', String(layer.endTime));
-      node.setAttribute('label', layer.text.length > 60 ? layer.text.slice(0, 60) + '…' : layer.text);
-      node.querySelector('content').textContent = layer.text;
-      scene.appendChild(node);
-    }
-
-    const totalTime = layers.length ? layers[layers.length - 1].endTime + 1 : 0;
-    scene.setAttribute('totalTime', String(totalTime));
-
-    const audio = scene.querySelector('audio');
-    if (audio) {
-      const audioEnd = parseInt(audio.getAttribute('endTime'), 10) || totalTime;
-      audio.setAttribute('endTime', String(Math.min(audioEnd, totalTime)));
-    }
-
-    // --- 7. Сериализация ---
+    // -------- Сериализация --------
     generatedBlob = serializeToBlob(xmlDoc);
     lastXmlDoc = xmlDoc;
 
-    // --- 8. UI ---
     renderPreview(layers);
     $('previewCard').hidden = false;
     $('downloadBtn').disabled = false;
 
-    const usedDefault = !fileInput.files.length;
     showStatus(
-      `Готово: ${layers.length} слоёв, ${(totalTime / 1000).toFixed(2)} с. Проект: «${projectName}».` +
-      (usedDefault ? ' (встроенный шаблон)' : ''),
+      (prefilledMode ? 'Режим: слои из шаблона. ' : '') +
+      `Готово: ${layers.length} слоёв, проект «${projectName}»` +
+      (syllableMode ? ', слоги.' : '.'),
       'success'
     );
   } catch (err) {
@@ -229,31 +283,111 @@ async function generate() {
 }
 
 // ------------------------------------------------------------------
-// Разбиение слов на чанки
+// Шаги для одной строки
 // ------------------------------------------------------------------
-function splitIntoChunks(words, shortWords) {
+function lineSteps(line, syllableMode) {
+  const words = line.split(/\s+/).filter(Boolean);
+  const chunks = buildLineChunks(words);
+  const steps = [];
+  let accumulated = '';
+
+  for (const chunk of chunks) {
+    const chunkPartials = chunkSteps(chunk, syllableMode);
+    for (const partial of chunkPartials) {
+      steps.push(accumulated ? accumulated + ' ' + partial : partial);
+    }
+    accumulated = accumulated ? accumulated + ' ' + chunk.join(' ') : chunk.join(' ');
+  }
+  return steps;
+}
+
+// Группировка: все подряд идущие 1-буквенные + следующее слово
+function buildLineChunks(words) {
   const chunks = [];
   let i = 0;
   while (i < words.length) {
-    const w = words[i];
-    if (isShort(w, shortWords) && i + 1 < words.length) {
-      chunks.push(w + ' ' + words[i + 1]);
-      i += 2;
-    } else {
-      chunks.push(w);
-      i += 1;
+    const chunk = [];
+    while (i < words.length && isSingleLetter(words[i]) && i + 1 < words.length) {
+      chunk.push(words[i]);
+      i++;
     }
-  }
-  if (chunks.length > 1 && isShort(chunks[chunks.length - 1], shortWords)) {
-    const last = chunks.pop();
-    chunks[chunks.length - 1] += ' ' + last;
+    if (i < words.length) {
+      chunk.push(words[i]);
+      i++;
+    }
+    chunks.push(chunk);
   }
   return chunks;
 }
 
-function isShort(word, shortWords) {
-  const clean = word.toLowerCase().replace(/[^а-яёa-z0-9]/g, '');
-  return clean.length > 0 && shortWords.includes(clean);
+function chunkSteps(chunk, syllableMode) {
+  const out = [];
+  if (chunk.length === 1) {
+    const word = chunk[0];
+    if (syllableMode) {
+      const syls = syllabify(word);
+      for (let i = 0; i < syls.length; i++) out.push(syls.slice(0, i + 1).join(''));
+    } else {
+      out.push(word);
+    }
+  } else {
+    const prefix = chunk.slice(0, -1).join(' ');
+    const main = chunk[chunk.length - 1];
+    if (syllableMode) {
+      const syls = syllabify(main);
+      for (let i = 0; i < syls.length; i++) out.push(prefix + ' ' + syls.slice(0, i + 1).join(''));
+    } else {
+      out.push(chunk.join(' '));
+    }
+  }
+  return out;
+}
+
+function isSingleLetter(word) {
+  const clean = word.replace(/[^а-яёa-z]/gi, '');
+  return clean.length === 1;
+}
+
+// Упрощённое слогоделение (кириллица)
+function syllabify(word) {
+  if (!word) return [word];
+  const vowels = 'аеёиоуыэюяАЕЁИОУЫЭЮЯ';
+  const lower = word.toLowerCase();
+
+  if (![...lower].some(c => vowels.includes(c))) return [word];
+
+  const positions = [];
+  for (let i = 0; i < lower.length; i++) {
+    if (vowels.includes(lower[i])) positions.push(i);
+  }
+  if (positions.length <= 1) return [word];
+
+  const syllables = [];
+  let start = 0;
+
+  for (let i = 0; i < positions.length - 1; i++) {
+    const v1 = positions[i];
+    const v2 = positions[i + 1];
+
+    const clusterUnits = [];
+    let j = v1 + 1;
+    while (j < v2) {
+      clusterUnits.push(j);
+      j++;
+      while (j < v2 && 'ьъйЬЪЙ'.includes(word[j])) j++;
+    }
+
+    const n = clusterUnits.length;
+    let splitPos;
+    if (n === 0) splitPos = v2;
+    else if (n === 1) splitPos = v1 + 1;
+    else splitPos = clusterUnits[1];
+
+    syllables.push(word.slice(start, splitPos));
+    start = splitPos;
+  }
+  syllables.push(word.slice(start));
+  return syllables;
 }
 
 // ------------------------------------------------------------------
@@ -293,16 +427,14 @@ function triggerDownload(blob, filename) {
 function serializeToBlob(doc) {
   const serializer = new XMLSerializer();
   let out = serializer.serializeToString(doc);
-  if (!/^<\?xml/.test(out)) {
-    out = "<?xml version='1.0' encoding='UTF-8' ?>\n" + out;
-  }
+  if (!/^<\?xml/.test(out)) out = "<?xml version='1.0' encoding='UTF-8' ?>\n" + out;
   return new Blob([out], { type: 'application/xml' });
 }
 
 function showStatus(msg, type = 'info') {
   const s = $('status');
   s.textContent = msg;
-  s.className = 'status ' + type;
+  s.className = msg ? 'status ' + type : 'status';
 }
 
 // ------------------------------------------------------------------
@@ -335,10 +467,8 @@ function download() {
   if (!generatedBlob) return;
   triggerDownload(generatedBlob, 'lyrics_animation.xml');
 }
-/* Заблокированное поле */
-textarea:disabled,
-input:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-  background: #0d0d15;
-}
+
+// ------------------------------------------------------------------
+// Старт: применяем состояние по умолчанию
+// ------------------------------------------------------------------
+handleTemplateChange();
