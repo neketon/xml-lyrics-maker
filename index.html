@@ -24,12 +24,19 @@
     </section>
 
     <section class="card">
-      <div class="label-row">
-        <label for="lyrics">2. Текст песни (каждая строка — новый «сброс»)</label>
-        <button type="button" id="lowercaseBtn" class="btn-secondary btn-sm" title="Убрать заглавные буквы">
-          aA → aa
-        </button>
-      </div>
+     <div class="label-row">
+  <label for="lyrics">2. Текст песни (каждая строка — новый «сброс»)</label>
+  <div class="label-actions">
+    <button type="button" id="lowercaseBtn" class="btn-secondary btn-sm" title="Убрать заглавные буквы">
+      aA → aa
+    </button>
+    <label class="toggle toggle-inline" id="lowercaseToggleWrap" hidden>
+      <input type="checkbox" id="lowercaseTemplate" />
+      <span class="toggle-slider"></span>
+      <span class="toggle-label">нижний регистр</span>
+    </label>
+  </div>
+</div>
       <textarea id="lyrics" rows="10" placeholder="потому что любовь повсюду:&#10;в каждой клетке, в каждом звуке&#10;в истошном крике, в водосточном&#10;любви нет только в фильмах про&#10;любовь, твою любовь"></textarea>
     </section>
 
