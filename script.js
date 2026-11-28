@@ -92,6 +92,7 @@ async function handleTemplateChange() {
       $('lyrics').placeholder =
         `Не требуется — в шаблоне найдено ${withContent.length} строк текста.`;
       $('framesHint').textContent = 'Не применимо — тайминг берётся из слоёв.';
+      $('lowercaseToggleWrap').hidden = false;
       showStatus(
         `Режим «слои из шаблона»: ${withContent.length} строк. ` +
         `Тайминг каждой строки делится поровну на слова/слоги.`,
@@ -100,14 +101,18 @@ async function handleTemplateChange() {
     } else {
       $('lyrics').placeholder =
         'потому что любовь повсюду:\nв каждой клетке, в каждом звуке\n' +
-        'в истошном крике, в водосточном\nлюбви нет только в фильмах про\nлюбовь, твою любовь';
+        'в истошном крике, в водосточном\nлюбви нет только в фильмах про\n' +
+        'любовь, твою любовь';
       $('framesHint').textContent = '10 кадров @ 30 fps ≈ 333 мс';
+      $('lowercaseToggleWrap').hidden = true;
+      $('lowercaseTemplate').checked = false;
       showStatus('', '');
     }
   } catch (err) {
     $('lyrics').disabled = false;
     $('framesPerWord').disabled = false;
     $('resetFileBtn').hidden = !fi.files.length;
+    $('lowercaseToggleWrap').hidden = true;
     showStatus('Не удалось прочитать файл: ' + err.message, 'error');
   }
 }
@@ -117,7 +122,13 @@ async function handleTemplateChange() {
 // ------------------------------------------------------------------
 function toLowercase() {
   const ta = $('lyrics');
-  if (!ta.value || ta.disabled) return;
+  if (ta.disabled) {
+    // Режим слоёв: включаем тумблер нижнего регистра
+    $('lowercaseTemplate').checked = true;
+    showStatus('Нижний регистр будет применён к слоям при генерации.', 'info');
+    return;
+  }
+  if (!ta.value) return;
   ta.value = ta.value.toLowerCase();
   ta.focus();
   ta.setSelectionRange(ta.value.length, ta.value.length);
@@ -155,6 +166,7 @@ async function generate() {
 
     const projectName = ($('projectName').value || '').trim() || 'Lyrics Animation';
     const syllableMode = $('syllableMode').checked;
+    const lowercaseTemplate = $('lowercaseTemplate').checked;
 
     const xmlDoc = new DOMParser().parseFromString(xmlText, 'application/xml');
     const perr = xmlDoc.querySelector('parsererror');
@@ -180,8 +192,9 @@ async function generate() {
       const originalTotal = parseInt(scene.getAttribute('totalTime'), 10) || 0;
 
       for (const src of withContent) {
-        const content = src.querySelector('content').textContent.trim();
+        let content = src.querySelector('content').textContent.trim();
         if (!content) continue;
+        if (lowercaseTemplate) content = content.toLowerCase();
 
         const startTime = parseInt(src.getAttribute('startTime'), 10) || 0;
         const endTime = parseInt(src.getAttribute('endTime'), 10) || (startTime + 1000);
@@ -208,13 +221,10 @@ async function generate() {
         }
       }
 
-      // удаляем оригиналы
       withContent.forEach(l => l.remove());
 
-      // totalTime не уменьшаем — только расширяем, если надо
       const maxEnd = Math.max(...layers.map(l => l.endTime)) + 1;
       scene.setAttribute('totalTime', String(Math.max(originalTotal, maxEnd)));
-      // аудио не трогаем — тайминги уже выстроены пользователем
     }
     // -------- РЕЖИМ Б: ручной ввод --------
     else {
@@ -270,12 +280,13 @@ async function generate() {
     $('previewCard').hidden = false;
     $('downloadBtn').disabled = false;
 
-    showStatus(
-      (prefilledMode ? 'Режим: слои из шаблона. ' : '') +
-      `Готово: ${layers.length} слоёв, проект «${projectName}»` +
-      (syllableMode ? ', слоги.' : '.'),
-      'success'
-    );
+    const parts = [];
+    if (prefilledMode) parts.push('Режим: слои из шаблона');
+    parts.push(`Готово: ${layers.length} слоёв`);
+    parts.push(`проект «${projectName}»`);
+    if (syllableMode) parts.push('слоги');
+    if (prefilledMode && lowercaseTemplate) parts.push('нижний регистр');
+    showStatus(parts.join(' · ') + '.', 'success');
   } catch (err) {
     console.error(err);
     showStatus('Ошибка: ' + err.message, 'error');
@@ -469,6 +480,6 @@ function download() {
 }
 
 // ------------------------------------------------------------------
-// Старт: применяем состояние по умолчанию
+// Старт
 // ------------------------------------------------------------------
 handleTemplateChange();
