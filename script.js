@@ -335,3 +335,10 @@ function download() {
   if (!generatedBlob) return;
   triggerDownload(generatedBlob, 'lyrics_animation.xml');
 }
+/* Заблокированное поле */
+textarea:disabled,
+input:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+  background: #0d0d15;
+}
