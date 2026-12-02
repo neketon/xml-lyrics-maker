@@ -62,6 +62,15 @@ $('resetFileBtn').addEventListener('click', () => {
   $('xmlFile').value = '';
   handleTemplateChange();
 });
+$('speedMinus').addEventListener('click', () => nudgeSpeed(-0.05));
+$('speedPlus').addEventListener('click', () => nudgeSpeed(+0.05));
+
+function nudgeSpeed(delta) {
+  const inp = $('speedFactor');
+  const cur = parseFloat(inp.value) || 1.0;
+  const next = Math.round((cur + delta) * 100) / 100;
+  inp.value = Math.min(4, Math.max(0.25, next)).toFixed(2);
+}
 
 // ------------------------------------------------------------------
 // Детект режима при загрузке / сбросе файла
@@ -85,17 +94,15 @@ async function handleTemplateChange() {
 
     $('resetFileBtn').hidden = !fi.files.length;
     $('lyrics').disabled = prefilled;
-    $('framesPerWord').disabled = prefilled;
 
     if (prefilled) {
       $('lyrics').value = '';
       $('lyrics').placeholder =
         `Не требуется — в шаблоне найдено ${withContent.length} строк текста.`;
-      $('framesHint').textContent = 'Не применимо — тайминг берётся из слоёв.';
       $('lowercaseToggleWrap').hidden = false;
       showStatus(
         `Режим «слои из шаблона»: ${withContent.length} строк. ` +
-        `Тайминг каждой строки делится поровну на слова/слоги.`,
+        `Тайминг строки делится по весу слов. +12 кадров к последнему слову сдвигает следующую строку.`,
         'info'
       );
     } else {
@@ -103,14 +110,12 @@ async function handleTemplateChange() {
         'потому что любовь повсюду:\nв каждой клетке, в каждом звуке\n' +
         'в истошном крике, в водосточном\nлюбви нет только в фильмах про\n' +
         'любовь, твою любовь';
-      $('framesHint').textContent = '10 кадров @ 30 fps ≈ 333 мс';
       $('lowercaseToggleWrap').hidden = true;
       $('lowercaseTemplate').checked = false;
       showStatus('', '');
     }
   } catch (err) {
     $('lyrics').disabled = false;
-    $('framesPerWord').disabled = false;
     $('resetFileBtn').hidden = !fi.files.length;
     $('lowercaseToggleWrap').hidden = true;
     showStatus('Не удалось прочитать файл: ' + err.message, 'error');
@@ -123,7 +128,6 @@ async function handleTemplateChange() {
 function toLowercase() {
   const ta = $('lyrics');
   if (ta.disabled) {
-    // Режим слоёв: включаем тумблер нижнего регистра
     $('lowercaseTemplate').checked = true;
     showStatus('Нижний регистр будет применён к слоям при генерации.', 'info');
     return;
@@ -148,6 +152,30 @@ function applyProjectName() {
   generatedBlob = serializeToBlob(lastXmlDoc);
   $('downloadBtn').disabled = false;
   showStatus(`Имя проекта изменено на «${name}»`, 'success');
+}
+
+// ------------------------------------------------------------------
+// Коэффициент скорости + базовая формула кадров
+// ------------------------------------------------------------------
+function getSpeed() {
+  const v = parseFloat($('speedFactor').value);
+  if (isNaN(v)) return 1.0;
+  return Math.max(0.25, Math.min(4, v));
+}
+
+function baseFramesForWord(text) {
+  const n = countLetters(text);
+  if (n <= 2) return 6;
+  if (n <= 5) return 10;
+  return 2 * n + 1;
+}
+
+function framesForWord(text) {
+  return Math.max(1, Math.round(baseFramesForWord(text) * getSpeed()));
+}
+
+function countLetters(text) {
+  return text.replace(/[^а-яёa-z]/gi, '').length;
 }
 
 // ------------------------------------------------------------------
@@ -176,6 +204,9 @@ async function generate() {
     if (!scene) throw new Error('Не найден элемент <scene>');
     scene.setAttribute('title', projectName);
 
+    const fps = parseInt(scene.getAttribute('fps'), 10) || 30;
+    const frameMs = 1000 / fps;
+
     const textLayers = [...scene.querySelectorAll('text')];
     const withContent = textLayers.filter(l =>
       (l.querySelector('content')?.textContent || '').trim().length > 0
@@ -190,41 +221,60 @@ async function generate() {
     // -------- РЕЖИМ А: слои из шаблона --------
     if (prefilledMode) {
       const originalTotal = parseInt(scene.getAttribute('totalTime'), 10) || 0;
+      let lastOutputEnd = 0;
+      let shiftMs = 0; // накапливаемый сдвиг в мс
 
       for (const src of withContent) {
         let content = src.querySelector('content').textContent.trim();
         if (!content) continue;
         if (lowercaseTemplate) content = content.toLowerCase();
 
-        const startTime = parseInt(src.getAttribute('startTime'), 10) || 0;
-        const endTime = parseInt(src.getAttribute('endTime'), 10) || (startTime + 1000);
-        const duration = Math.max(1, endTime - startTime);
+        const originalStart = parseInt(src.getAttribute('startTime'), 10) || 0;
+        const endTime = parseInt(src.getAttribute('endTime'), 10) || (originalStart + 1000);
+
+        // Строка сдвигается на уже накопленный сдвиг
+        const lineStart = originalStart + shiftMs;
 
         const steps = lineSteps(content, syllableMode);
         if (!steps.length) continue;
 
-        const stepDur = duration / steps.length;
+        // Длительность строки — «сколько весит один шаг» определяется по
+        // распределению весов относительно исходной длительности
+        const originalDuration = Math.max(1, endTime - originalStart);
+        const weights = steps.map(s => baseFramesForWord(s.delta));
+        const totalWeight = weights.reduce((a, b) => a + b, 0) || 1;
+        // Важно: speed влияет только на +12 сдвиг? Нет — speed меняет темп.
+        // Поэтому каждая строка фактически длится (originalDuration / speed),
+        // но раз мы хотим сохранить «пропорциональность по весам»,
+        // раскладываем: суммарная длительность = originalDuration * speed.
+        const lineDuration = originalDuration * getSpeed();
 
+        let cumMs = lineStart;
         for (let i = 0; i < steps.length; i++) {
-          const text = steps[i];
-          const st = Math.round(startTime + i * stepDur);
-          const et = Math.round(startTime + (i + 1) * stepDur) - 1;
+          const st = Math.round(cumMs);
+          cumMs += (weights[i] / totalWeight) * lineDuration;
+          let et = Math.round(cumMs) - 1;
+          if (i === steps.length - 1) {
+            // +12 кадров к последнему слову → уходит в сдвиг следующей строки
+            const extra = Math.round(12 * frameMs);
+            et += extra;
+            shiftMs += extra;
+          }
 
           const node = src.cloneNode(true);
           node.setAttribute('id', String(layerId++));
           node.setAttribute('startTime', String(st));
           node.setAttribute('endTime', String(et));
-          node.setAttribute('label', text.length > 60 ? text.slice(0, 60) + '…' : text);
-          node.querySelector('content').textContent = text;
+          node.setAttribute('label', steps[i].text.length > 60 ? steps[i].text.slice(0, 60) + '…' : steps[i].text);
+          node.querySelector('content').textContent = steps[i].text;
           scene.appendChild(node);
-          layers.push({ id: layerId - 1, text, startTime: st, endTime: et });
+          layers.push({ id: layerId - 1, text: steps[i].text, startTime: st, endTime: et });
+          lastOutputEnd = Math.max(lastOutputEnd, et + 1);
         }
       }
 
       withContent.forEach(l => l.remove());
-
-      const maxEnd = Math.max(...layers.map(l => l.endTime)) + 1;
-      scene.setAttribute('totalTime', String(Math.max(originalTotal, maxEnd)));
+      scene.setAttribute('totalTime', String(Math.max(originalTotal, lastOutputEnd)));
     }
     // -------- РЕЖИМ Б: ручной ввод --------
     else {
@@ -232,23 +282,22 @@ async function generate() {
       if (!lyricsText)
         throw new Error('Введите текст песни (или загрузите шаблон с несколькими слоями)');
 
-      const framesPerChunk = clampInt($('framesPerWord').value, 1, 120, 10);
-      const fps = parseInt(scene.getAttribute('fps'), 10) || 30;
-      const frameMs = 1000 / fps;
-      const chunkMs = frameMs * framesPerChunk;
-
-      const templateLayer = withContent[0];
       const lines = lyricsText.split('\n').map(l => l.trim()).filter(Boolean);
       if (!lines.length) throw new Error('Текст пуст');
 
+      const templateLayer = withContent[0];
       let currentMs = 0;
+
       for (const line of lines) {
         const steps = lineSteps(line, syllableMode);
-        for (const text of steps) {
+        for (let i = 0; i < steps.length; i++) {
+          const isLast = i === steps.length - 1;
           const st = Math.round(currentMs);
-          currentMs += chunkMs;
+          let frames = framesForWord(steps[i].delta);
+          if (isLast) frames += 12;
+          currentMs += frames * frameMs;
           const et = Math.round(currentMs) - 1;
-          layers.push({ id: layerId++, text, startTime: st, endTime: et });
+          layers.push({ id: layerId++, text: steps[i].text, startTime: st, endTime: et });
         }
       }
 
@@ -284,6 +333,7 @@ async function generate() {
     if (prefilledMode) parts.push('Режим: слои из шаблона');
     parts.push(`Готово: ${layers.length} слоёв`);
     parts.push(`проект «${projectName}»`);
+    parts.push(`speed ×${getSpeed().toFixed(2)}`);
     if (syllableMode) parts.push('слоги');
     if (prefilledMode && lowercaseTemplate) parts.push('нижний регистр');
     showStatus(parts.join(' · ') + '.', 'success');
@@ -294,72 +344,30 @@ async function generate() {
 }
 
 // ------------------------------------------------------------------
-// Шаги для одной строки
+// Шаги для строки: [{text, delta}]
 // ------------------------------------------------------------------
 function lineSteps(line, syllableMode) {
   const words = line.split(/\s+/).filter(Boolean);
-  const chunks = buildLineChunks(words);
   const steps = [];
   let accumulated = '';
 
-  for (const chunk of chunks) {
-    const chunkPartials = chunkSteps(chunk, syllableMode);
-    for (const partial of chunkPartials) {
-      steps.push(accumulated ? accumulated + ' ' + partial : partial);
+  for (const word of words) {
+    const parts = syllableMode ? syllabify(word) : [word];
+    let wordAccumulated = '';
+
+    for (let i = 0; i < parts.length; i++) {
+      wordAccumulated += parts[i];
+      const display = accumulated ? accumulated + ' ' + wordAccumulated : wordAccumulated;
+      steps.push({ text: display, delta: parts[i] });
     }
-    accumulated = accumulated ? accumulated + ' ' + chunk.join(' ') : chunk.join(' ');
+    accumulated = accumulated ? accumulated + ' ' + word : word;
   }
   return steps;
 }
 
-// Группировка: все подряд идущие 1-буквенные + следующее слово
-function buildLineChunks(words) {
-  const chunks = [];
-  let i = 0;
-  while (i < words.length) {
-    const chunk = [];
-    while (i < words.length && isSingleLetter(words[i]) && i + 1 < words.length) {
-      chunk.push(words[i]);
-      i++;
-    }
-    if (i < words.length) {
-      chunk.push(words[i]);
-      i++;
-    }
-    chunks.push(chunk);
-  }
-  return chunks;
-}
-
-function chunkSteps(chunk, syllableMode) {
-  const out = [];
-  if (chunk.length === 1) {
-    const word = chunk[0];
-    if (syllableMode) {
-      const syls = syllabify(word);
-      for (let i = 0; i < syls.length; i++) out.push(syls.slice(0, i + 1).join(''));
-    } else {
-      out.push(word);
-    }
-  } else {
-    const prefix = chunk.slice(0, -1).join(' ');
-    const main = chunk[chunk.length - 1];
-    if (syllableMode) {
-      const syls = syllabify(main);
-      for (let i = 0; i < syls.length; i++) out.push(prefix + ' ' + syls.slice(0, i + 1).join(''));
-    } else {
-      out.push(chunk.join(' '));
-    }
-  }
-  return out;
-}
-
-function isSingleLetter(word) {
-  const clean = word.replace(/[^а-яёa-z]/gi, '');
-  return clean.length === 1;
-}
-
+// ------------------------------------------------------------------
 // Упрощённое слогоделение (кириллица)
+// ------------------------------------------------------------------
 function syllabify(word) {
   if (!word) return [word];
   const vowels = 'аеёиоуыэюяАЕЁИОУЫЭЮЯ';
@@ -404,12 +412,6 @@ function syllabify(word) {
 // ------------------------------------------------------------------
 // Утилиты
 // ------------------------------------------------------------------
-function clampInt(v, min, max, fallback) {
-  const n = parseInt(v, 10);
-  if (isNaN(n)) return fallback;
-  return Math.max(min, Math.min(max, n));
-}
-
 function nextLayerId(scene) {
   let maxId = 0;
   scene.querySelectorAll('[id]').forEach(el => {
