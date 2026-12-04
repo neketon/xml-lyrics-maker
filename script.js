@@ -198,29 +198,24 @@ async function generate() {
     const textLayers = [...scene.querySelectorAll('text')];
     if (!textLayers.length) throw new Error('В шаблоне нет ни одного <text>-слоя');
 
-    const templateLayer = textLayers[0];
     const prefilledMode = textLayers.length >= 2;
-    
     const hasTextInXml = textLayers.some(l => getTextFromNode(l).length > 0);
 
     const layers = [];
     let currentMs = 0;
     let layerId = nextLayerId(scene);
 
-    // -------- РЕЖИМ А: Слои из шаблона (строгий тайминг из XML) --------
+    // -------- РЕЖИМ А: Слои из шаблона --------
     if (prefilledMode) {
-      // Получаем блоки текста либо из XML, либо из поля ввода
       let blocks = [];
       
       if (hasTextInXml) {
-        // Текст из XML
         blocks = textLayers.map(l => {
           let txt = getTextFromNode(l);
           if (lowercaseTemplate) txt = txt.toLowerCase();
           return txt;
         }).filter(Boolean);
       } else {
-        // Текст из поля ввода (разбиваем по пустым строкам)
         const lyricsText = $('lyrics').value.trim();
         if (!lyricsText) throw new Error('Введите текст песни');
         blocks = lyricsText.replace(/\r/g, '').split(/\n\s*\n+/).map(b => b.trim()).filter(Boolean);
@@ -232,9 +227,12 @@ async function generate() {
       for (let i = 0; i < blocks.length; i++) {
         const block = blocks[i];
 
-        // Берем точное время из XML-слоя (если блоков больше, добавляем по 3000мс)
         let st = 0;
         let et = 0;
+        
+        // Берем слой-источник для этого конкретного блока
+        const sourceLayer = i < textLayers.length ? textLayers[i] : textLayers[textLayers.length - 1];
+
         if (i < textLayers.length) {
           st = parseInt(textLayers[i].getAttribute('startTime'), 10) || 0;
           et = parseInt(textLayers[i].getAttribute('endTime'), 10) || (st + 1000);
@@ -255,12 +253,17 @@ async function generate() {
           cumMs += (weights[j] / totalWeight) * durationMs;
           let stepEt = Math.round(cumMs) - 1;
           
-          // Последнее слово блока строго заканчивается на endTime из XML
           if (j === steps.length - 1) {
             stepEt = et;
           }
           
-          layers.push({ id: layerId++, text: steps[j].text, startTime: stepSt, endTime: stepEt });
+          layers.push({ 
+            id: layerId++, 
+            text: steps[j].text, 
+            startTime: stepSt, 
+            endTime: stepEt,
+            templateNode: sourceLayer // Сохраняем ссылку на конкретный слой-источник
+          });
         }
         currentMs = et + 1;
       }
@@ -274,7 +277,8 @@ async function generate() {
       if (!lyricsText) throw new Error('Введите текст песни');
 
       const blocks = lyricsText.replace(/\r/g, '').split(/\n\s*\n+/).map(b => b.trim()).filter(Boolean);
-      
+      const templateLayer = textLayers[0];
+
       for (const block of blocks) {
         const steps = lineStepsFromBlock(block, syllableMode);
         for (let i = 0; i < steps.length; i++) {
@@ -284,7 +288,14 @@ async function generate() {
           if (isLast) frames += 12; 
           currentMs += frames * frameMs;
           const et = Math.round(currentMs) - 1;
-          layers.push({ id: layerId++, text: steps[i].text, startTime: st, endTime: et });
+          
+          layers.push({ 
+            id: layerId++, 
+            text: steps[i].text, 
+            startTime: st, 
+            endTime: et,
+            templateNode: templateLayer
+          });
         }
       }
 
@@ -300,8 +311,9 @@ async function generate() {
 
     textLayers.forEach(t => t.remove());
 
+    // Создаем новые слои, клонируя ИХ РОДНЫЕ шаблоны
     for (const layer of layers) {
-      const node = templateLayer.cloneNode(true);
+      const node = layer.templateNode.cloneNode(true);
       node.setAttribute('id', String(layer.id));
       node.setAttribute('startTime', String(layer.startTime));
       node.setAttribute('endTime', String(layer.endTime));
@@ -320,7 +332,7 @@ async function generate() {
 
     const statusParts = [];
     if (prefilledMode) {
-      statusParts.push(hasTextInXml ? 'Текст из XML' : 'Текст из поля (пустые слои)');
+      statusParts.push(hasTextInXml ? 'Текст из XML' : 'Текст из поля');
     }
     statusParts.push(`${layers.length} слоёв`);
     if (syllableMode) statusParts.push('слоги');
@@ -331,12 +343,6 @@ async function generate() {
     showStatus('Ошибка: ' + err.message, 'error');
   }
 }
-
-// ------------------------------------------------------------------
-// Логика разбиения блока на шаги
-// ------------------------------------------------------------------
-// ------------------------------------------------------------------
-// Логика разбиения блока на шаги
 // ------------------------------------------------------------------
 // ------------------------------------------------------------------
 // Логика разбиения блока на шаги (ИСПРАВЛЕНО)
