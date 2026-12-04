@@ -56,13 +56,11 @@ async function handleTemplateChange() {
     if (t) $('projectName').value = t;
 
     const textLayers = [...doc.querySelectorAll('scene > text')];
-    // Включаем режим таймингов, если в XML 2 и более текстовых слоев
     const prefilled = textLayers.length >= 2;
 
     $('resetFileBtn').hidden = !fi.files.length;
     $('lyrics').disabled = false;
     
-    // В режиме шаблона блокируем скорость
     $('speedFactor').disabled = prefilled;
     $('speedMinus').disabled = prefilled;
     $('speedPlus').disabled = prefilled;
@@ -193,7 +191,6 @@ async function generate() {
         let block = blocks[i];
         if (lowercaseTemplate) block = block.toLowerCase();
 
-        // Берем точное время из XML-слоя
         let st = 0;
         let et = 0;
         if (i < textLayers.length) {
@@ -201,7 +198,7 @@ async function generate() {
           et = parseInt(textLayers[i].getAttribute('endTime'), 10) || (st + 1000);
         } else {
           st = currentMs;
-          et = st + 3000; // fallback, если блоков больше чем слоев
+          et = st + 3000; 
         }
 
         const durationMs = Math.max(1, et - st);
@@ -216,7 +213,6 @@ async function generate() {
           cumMs += (weights[j] / totalWeight) * durationMs;
           let stepEt = Math.round(cumMs) - 1;
           
-          // Последнее слово блока должно строго закончиться на endTime из XML
           if (j === steps.length - 1) {
             stepEt = et;
           }
@@ -226,12 +222,10 @@ async function generate() {
         currentMs = et + 1;
       }
 
-      // Сохраняем оригинальный totalTime, чтобы не обрезать трек
       const maxEnd = Math.max(...layers.map(l => l.endTime)) + 1;
       scene.setAttribute('totalTime', String(Math.max(originalTotal, maxEnd)));
-      
     }
-    // -------- РЕЖИМ Б: Ручной ввод (без слоев в XML) --------
+    // -------- РЕЖИМ Б: Ручной ввод --------
     else {
       for (const block of blocks) {
         const steps = lineStepsFromBlock(block, syllableMode);
@@ -239,7 +233,7 @@ async function generate() {
           const isLast = i === steps.length - 1;
           const st = Math.round(currentMs);
           let frames = framesForWord(steps[i].delta);
-          if (isLast) frames += 12; // +12 кадров только в ручном режиме
+          if (isLast) frames += 12; 
           currentMs += frames * frameMs;
           const et = Math.round(currentMs) - 1;
           layers.push({ id: layerId++, text: steps[i].text, startTime: st, endTime: et });
@@ -256,10 +250,8 @@ async function generate() {
       }
     }
 
-    // Удаляем старые текстовые слои
     textLayers.forEach(t => t.remove());
 
-    // Вставляем новые
     for (const layer of layers) {
       const node = templateLayer.cloneNode(true);
       node.setAttribute('id', String(layer.id));
@@ -291,7 +283,7 @@ async function generate() {
 }
 
 // ------------------------------------------------------------------
-// Логика разбиения блока на шаги (с правильным переносом \n)
+// Логика разбиения блока на шаги
 // ------------------------------------------------------------------
 function lineStepsFromBlock(block, syllableMode) {
   const lines = block.split('\n');
@@ -299,15 +291,25 @@ function lineStepsFromBlock(block, syllableMode) {
   let accumulated = ''; 
 
   for (let l = 0; l < lines.length; l++) {
-    const words = lines[l].trim().split(/\s+/).filter(Boolean);
+    let words = lines[l].trim().split(/\s+/).filter(Boolean);
     
+    // Предобработка: приклеиваем тире к предыдущим, а "в" и "к" — к следующим
+    words = processWords(words);
+    
+    // Защита: если строка оказалась пустой
+    if (words.length === 0) {
+      if (l < lines.length - 1 && !accumulated.endsWith('\n')) {
+        accumulated += '\n';
+      }
+      continue;
+    }
+
     for (let w = 0; w < words.length; w++) {
       const word = words[w];
       const parts = syllableMode ? syllabify(word) : [word];
       let wordAccumulated = '';
 
       let baseForWord = accumulated;
-      // Если строка не пустая и не заканчивается переносом, ставим пробел
       if (baseForWord && !baseForWord.endsWith('\n')) {
         baseForWord += ' ';
       }
@@ -319,7 +321,6 @@ function lineStepsFromBlock(block, syllableMode) {
         const isLastSyllable = p === parts.length - 1;
         const isLineEnd = w === words.length - 1 && l < lines.length - 1;
 
-        // Добавляем \n ПОСЛЕ последнего слова строки
         if (isLastSyllable && isLineEnd) {
           displayText += '\n';
         }
@@ -327,7 +328,6 @@ function lineStepsFromBlock(block, syllableMode) {
         steps.push({ text: displayText, delta: parts[p] });
       }
 
-      // Обновляем накопленный текст
       if (accumulated && !accumulated.endsWith('\n')) {
         accumulated += ' ' + word;
       } else {
@@ -342,6 +342,39 @@ function lineStepsFromBlock(block, syllableMode) {
   }
   
   return steps;
+}
+
+// Безопасная обработка слов (без мутации исходного массива)
+function processWords(words) {
+  let result = [];
+  let prefix = "";
+
+  for (let i = 0; i < words.length; i++) {
+    let w = words[i];
+    
+    // 1. Приклеиваем "в" и "к" к следующему слову через префикс
+    if (/^(в|к)$/i.test(w) && i + 1 < words.length) {
+      prefix += w + " ";
+      continue;
+    }
+
+    // 2. Приклеиваем знаки препинания к предыдущему слову
+    const isOnlyPunct = /^[^\wа-яёА-ЯЁ]+$/i.test(w);
+    if (isOnlyPunct && result.length > 0 && !prefix) {
+      const isDash = ['-', '—', '–'].includes(w);
+      result[result.length - 1] += (isDash ? ' ' : '') + w;
+      continue;
+    }
+
+    // 3. Обычное слово (с учетом накопленного префикса)
+    result.push(prefix + w);
+    prefix = "";
+  }
+
+  // Если текст кончился на предлог, просто добавляем его в конец
+  if (prefix) result.push(prefix.trim());
+  
+  return result;
 }
 
 // ------------------------------------------------------------------
