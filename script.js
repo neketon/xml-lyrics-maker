@@ -5,7 +5,7 @@ let generatedBlob = null;
 let lastXmlDoc = null;
 
 // ------------------------------------------------------------------
-// Встроенный шаблон по умолчанию (без тега content)
+// Встроенный шаблон по умолчанию
 // ------------------------------------------------------------------
 const DEFAULT_TEMPLATE = `<?xml version='1.0' encoding='UTF-8' ?>
 <scene title="Шаблон" width="1440" height="1080" exportWidth="1920" exportHeight="1080" bgcolor="#FF000000" totalTime="14233" fps="30" modifiedTime="1795638324506" amver="871" ffver="107" am="com.alightcreative.motion/6.2.61" amplatform="ios" precompose="dynamicResolution" retime="freeze">
@@ -55,14 +55,29 @@ async function handleTemplateChange() {
     const t = doc.querySelector('scene')?.getAttribute('title');
     if (t) $('projectName').value = t;
 
+    // Считаем количество любых текстовых слоев (даже пустых)
+    const textLayers = [...doc.querySelectorAll('scene > text')];
+    const prefilled = textLayers.length >= 2;
+
     $('resetFileBtn').hidden = !fi.files.length;
-    $('lyrics').disabled = false;
-    $('speedFactor').disabled = false;
-    $('speedMinus').disabled = false;
-    $('speedPlus').disabled = false;
-    $('lowercaseToggleWrap').hidden = true;
+    $('lyrics').disabled = false; // Текст вводить можно всегда
     
-    showStatus('', '');
+    // В режиме шаблона блокируем скорость, так как тайминг берем из слоев
+    $('speedFactor').disabled = prefilled;
+    $('speedMinus').disabled = prefilled;
+    $('speedPlus').disabled = prefilled;
+    $('lowercaseToggleWrap').hidden = !prefilled;
+    
+    if (prefilled) {
+      $('lowercaseTemplate').checked = false;
+      showStatus(
+        `Режим шаблона: ${textLayers.length} слоев в XML. ` +
+        `Введите текст (пустая строка = новый слой). Скорость заблокирована.`,
+        'info'
+      );
+    } else {
+      showStatus('', '');
+    }
   } catch (err) {
     $('lyrics').disabled = false;
     $('resetFileBtn').hidden = !fi.files.length;
@@ -71,13 +86,11 @@ async function handleTemplateChange() {
 }
 
 // ------------------------------------------------------------------
-// Вспомогательные функции для XML
+// Вспомогательные функции
 // ------------------------------------------------------------------
 function setTextToNode(node, text) {
   if (!node) return;
-  
   const contentEl = node.querySelector('content');
-  // Используем innerHTML и экранируем \n как &#10;, чтобы AM точно понял перенос
   const safeText = text.replace(/\n/g, '&#10;');
 
   if (contentEl) {
@@ -90,9 +103,6 @@ function setTextToNode(node, text) {
   node.appendChild(newEl);
 }
 
-// ------------------------------------------------------------------
-// Кнопки
-// ------------------------------------------------------------------
 function toLowercase() {
   const ta = $('lyrics');
   if (!ta.value) return;
@@ -117,9 +127,6 @@ function applyProjectName() {
   showStatus(`Имя проекта изменено на «${name}»`, 'success');
 }
 
-// ------------------------------------------------------------------
-// Тайминги
-// ------------------------------------------------------------------
 function getSpeed() {
   const v = parseFloat($('speedFactor').value);
   if (isNaN(v)) return 1.0;
@@ -151,6 +158,7 @@ async function generate() {
 
     const projectName = ($('projectName').value || '').trim() || 'Lyrics Animation';
     const syllableMode = $('syllableMode').checked;
+    const lowercaseTemplate = $('lowercaseTemplate').checked;
 
     const xmlDoc = new DOMParser().parseFromString(xmlText, 'application/xml');
     if (xmlDoc.querySelector('parsererror'))
@@ -162,16 +170,17 @@ async function generate() {
 
     const fps = parseInt(scene.getAttribute('fps'), 10) || 30;
     const frameMs = 1000 / fps;
+    const originalTotal = parseInt(scene.getAttribute('totalTime'), 10) || 0;
 
     const textLayers = [...scene.querySelectorAll('text')];
     if (!textLayers.length) throw new Error('В шаблоне нет ни одного <text>-слоя');
 
     const templateLayer = textLayers[0];
+    const prefilledMode = textLayers.length >= 2;
 
     const lyricsText = $('lyrics').value.trim();
     if (!lyricsText) throw new Error('Введите текст песни');
 
-    // Блоки разделяются ПУСТОЙ строкой (учитываем \r для Windows)
     const blocks = lyricsText.replace(/\r/g, '').split(/\n\s*\n+/).map(b => b.trim()).filter(Boolean);
     if (!blocks.length) throw new Error('Текст пуст');
 
@@ -179,24 +188,80 @@ async function generate() {
     let currentMs = 0;
     let layerId = nextLayerId(scene);
 
-    for (const block of blocks) {
-      const steps = lineStepsFromBlock(block, syllableMode);
+    // -------- РЕЖИМ А: Слои из шаблона (тайминг из XML) --------
+    if (prefilledMode) {
+      // Берем стартовое время из первого слоя XML
+      currentMs = parseInt(textLayers[0].getAttribute('startTime'), 10) || 0;
+
+      for (let i = 0; i < blocks.length; i++) {
+        let block = blocks[i];
+        if (lowercaseTemplate) block = block.toLowerCase();
+
+        // Определяем длительность для этого блока
+        let durationMs;
+        if (i < textLayers.length) {
+          const st = parseInt(textLayers[i].getAttribute('startTime'), 10) || 0;
+          const et = parseInt(textLayers[i].getAttribute('endTime'), 10) || (st + 1000);
+          durationMs = Math.max(1, et - st);
+        } else {
+          durationMs = 3000; // Если блоков больше, чем слоев в XML
+        }
+
+        const steps = lineStepsFromBlock(block, syllableMode);
+        const weights = steps.map(s => baseFramesForWord(s.delta));
+        const totalWeight = weights.reduce((a, b) => a + b, 0) || 1;
+        
+        let cumMs = currentMs;
+        
+        for (let j = 0; j < steps.length; j++) {
+          const st = Math.round(cumMs);
+          cumMs += (weights[j] / totalWeight) * durationMs;
+          let et = Math.round(cumMs) - 1;
+          
+          // +12 кадров к последнему слову блока
+          if (j === steps.length - 1) {
+            et += Math.round(12 * frameMs);
+          }
+          
+          layers.push({ id: layerId++, text: steps[j].text, startTime: st, endTime: et });
+          currentMs = et + 1; // Сдвигаем следующий блок
+        }
+      }
+
+      // Сохраняем оригинальный totalTime, если он больше, чтобы не обрезать трек
+      const maxEnd = Math.max(...layers.map(l => l.endTime)) + 1;
+      scene.setAttribute('totalTime', String(Math.max(originalTotal, maxEnd)));
       
-      for (let i = 0; i < steps.length; i++) {
-        const isLast = i === steps.length - 1;
-        const st = Math.round(currentMs);
-        let frames = framesForWord(steps[i].delta);
-        if (isLast) frames += 12; // +12 кадров к последнему слову блока
-        currentMs += frames * frameMs;
-        const et = Math.round(currentMs) - 1;
-        layers.push({ id: layerId++, text: steps[i].text, startTime: st, endTime: et });
+      // Аудио НЕ ТРОГАЕМ (чтобы не было обрезки)
+    }
+    // -------- РЕЖИМ Б: Ручной ввод (без слоев в XML) --------
+    else {
+      for (const block of blocks) {
+        const steps = lineStepsFromBlock(block, syllableMode);
+        for (let i = 0; i < steps.length; i++) {
+          const isLast = i === steps.length - 1;
+          const st = Math.round(currentMs);
+          let frames = framesForWord(steps[i].delta);
+          if (isLast) frames += 12;
+          currentMs += frames * frameMs;
+          const et = Math.round(currentMs) - 1;
+          layers.push({ id: layerId++, text: steps[i].text, startTime: st, endTime: et });
+        }
+      }
+
+      const totalTime = layers.length ? layers[layers.length - 1].endTime + 1 : 0;
+      scene.setAttribute('totalTime', String(totalTime));
+      
+      const audio = scene.querySelector('audio');
+      if (audio) {
+        const audioEnd = parseInt(audio.getAttribute('endTime'), 10) || totalTime;
+        audio.setAttribute('endTime', String(Math.min(audioEnd, totalTime)));
       }
     }
 
-    // Удаляем старые текстовые слои
+    // Удаляем старые и вставляем новые слои
     textLayers.forEach(t => t.remove());
 
-    // Вставляем новые
     for (const layer of layers) {
       const node = templateLayer.cloneNode(true);
       node.setAttribute('id', String(layer.id));
@@ -208,14 +273,6 @@ async function generate() {
       scene.appendChild(node);
     }
 
-    const totalTime = layers.length ? layers[layers.length - 1].endTime + 1 : 0;
-    scene.setAttribute('totalTime', String(totalTime));
-    const audio = scene.querySelector('audio');
-    if (audio) {
-      const audioEnd = parseInt(audio.getAttribute('endTime'), 10) || totalTime;
-      audio.setAttribute('endTime', String(Math.min(audioEnd, totalTime)));
-    }
-
     generatedBlob = serializeToBlob(xmlDoc);
     lastXmlDoc = xmlDoc;
 
@@ -223,7 +280,13 @@ async function generate() {
     $('previewCard').hidden = false;
     $('downloadBtn').disabled = false;
 
-    showStatus(`Готово: ${layers.length} слоёв, проект «${projectName}».`, 'success');
+    const statusParts = [];
+    if (prefilledMode) statusParts.push('Режим: тайминг из шаблона');
+    statusParts.push(`${layers.length} слоёв`);
+    if (syllableMode) statusParts.push('слоги');
+    if (prefilledMode && lowercaseTemplate) statusParts.push('нижний регистр');
+    
+    showStatus(statusParts.join(' · '), 'success');
   } catch (err) {
     console.error(err);
     showStatus('Ошибка: ' + err.message, 'error');
@@ -231,66 +294,59 @@ async function generate() {
 }
 
 // ------------------------------------------------------------------
-// ПРАВИЛЬНАЯ логика разбиения блока на шаги (с сохранением \n)
+// ПРАВИЛЬНАЯ логика (с переносом \n в конец слова)
 // ------------------------------------------------------------------
 function lineStepsFromBlock(block, syllableMode) {
   const lines = block.split('\n');
-  const allWords = [];
-  
-  lines.forEach((line, lineIdx) => {
-    // Разбиваем строку на слова
-    let words = line.split(/\s+/).filter(w => w.length > 0);
-    
-    // Склеиваем тире/дефисы с предыдущим словом, чтобы они не считались отдельными словами
-    const cleanedWords = [];
-    for (let i = 0; i < words.length; i++) {
-      const w = words[i];
-      // Если это просто тире или дефис (—, –, -)
-      if (/^[—–-]+$/.test(w)) {
-        if (cleanedWords.length > 0) {
-          // Приклеиваем к предыдущему слову
-          cleanedWords[cleanedWords.length - 1] += ' ' + w;
-        }
-      } else {
-        cleanedWords.push(w);
-      }
-    }
-
-    cleanedWords.forEach((w, wIdx) => {
-      allWords.push({
-        word: w,
-        // Флаг "конец строки" ставится только для последнего элемента в массиве
-        isLineEnd: wIdx === cleanedWords.length - 1 && lineIdx < lines.length - 1
-      });
-    });
-  });
-
   const steps = [];
   let accumulated = ''; 
 
-  for (let i = 0; i < allWords.length; i++) {
-    const item = allWords[i];
-    const parts = syllableMode ? syllabify(item.word) : [item.word];
-    let wordAccumulated = ''; 
+  for (let l = 0; l < lines.length; l++) {
+    const words = lines[l].trim().split(/\s+/).filter(Boolean);
+    
+    for (let w = 0; w < words.length; w++) {
+      const word = words[w];
+      const parts = syllableMode ? syllabify(word) : [word];
+      let wordAccumulated = '';
 
-    for (let j = 0; j < parts.length; j++) {
-      wordAccumulated += parts[j];
-      
-      const isLastSyllable = j === parts.length - 1;
-      const addNewline = isLastSyllable && item.isLineEnd;
-
-      let displayText;
-      if (accumulated) {
-        displayText = accumulated + (addNewline ? '\n' : ' ') + wordAccumulated;
-      } else {
-        displayText = wordAccumulated + (addNewline ? '\n' : '');
+      // Если есть накопленный текст, добавляем пробел (если не перенос строки)
+      let baseForWord = accumulated;
+      if (baseForWord && !baseForWord.endsWith('\n')) {
+        baseForWord += ' ';
       }
 
-      steps.push({ text: displayText, delta: parts[j] });
+      for (let p = 0; p < parts.length; p++) {
+        wordAccumulated += parts[p];
+        let displayText = baseForWord + wordAccumulated;
+        
+        const isLastSyllable = p === parts.length - 1;
+        const isLineEnd = w === words.length - 1 && l < lines.length - 1;
+
+        // ВАЖНО: Перенос \n добавляется ПОСЛЕ последнего слога слова
+        if (isLastSyllable && isLineEnd) {
+          displayText += '\n';
+        }
+
+        steps.push({ text: displayText, delta: parts[p] });
+      }
+
+      // Обновляем accumulated для следующего слова
+      if (accumulated) {
+        if (accumulated.endsWith('\n')) {
+          accumulated += word;
+        } else {
+          accumulated += ' ' + word;
+        }
+      } else {
+        accumulated = word;
+      }
+
+      // Если слово было последним в строке, добавляем \n для следующей строки
+      const isLineEnd = w === words.length - 1 && l < lines.length - 1;
+      if (isLineEnd) {
+        accumulated += '\n';
+      }
     }
-    
-    // Накапливаем текст для следующего шага
-    accumulated = accumulated ? accumulated + (item.isLineEnd ? '\n' : ' ') + item.word : item.word;
   }
   
   return steps;
@@ -373,9 +429,6 @@ function showStatus(msg, type = 'info') {
   s.className = msg ? 'status ' + type : 'status';
 }
 
-// ------------------------------------------------------------------
-// Предпросмотр
-// ------------------------------------------------------------------
 function renderPreview(layers) {
   const box = $('preview');
   let i = 0;
@@ -396,9 +449,6 @@ function renderPreview(layers) {
   tick();
 }
 
-// ------------------------------------------------------------------
-// Скачивание
-// ------------------------------------------------------------------
 function download() {
   if (!generatedBlob) return;
   triggerDownload(generatedBlob, 'lyrics_animation.xml');
