@@ -5,14 +5,17 @@ let generatedBlob = null;
 let lastXmlDoc = null;
 
 // ------------------------------------------------------------------
-// Встроенный шаблон по умолчанию
+// Встроенный шаблон по умолчанию (без тега content)
 // ------------------------------------------------------------------
 const DEFAULT_TEMPLATE = `<?xml version='1.0' encoding='UTF-8' ?>
 <scene title="Шаблон" width="1440" height="1080" exportWidth="1920" exportHeight="1080" bgcolor="#FF000000" totalTime="14233" fps="30" modifiedTime="1795638324506" amver="871" ffver="107" am="com.alightcreative.motion/6.2.61" amplatform="ios" precompose="dynamicResolution" retime="freeze">
   <media uri="am-internal:///32FAA49D17E945F64998CA7EE36570884FCC9BD2.MP4" type="video/mp4" duration="18273" size="743292" fps="30" infoUpdated="1795269468790" width="768" height="576"/>
   <audio id="1" startTime="0" endTime="14233" src="am-internal:///32FAA49D17E945F64998CA7EE36570884FCC9BD2.MP4"/>
   <text id="2" label="Слой текста" startTime="0" endTime="14233" fillType="color" size="24.000000" font="imported?name=arialnarrow.ttf" wrapWidth="1182" align="center">
-    <content>мы</content>
+    <transform>
+      <location value="718.173706,533.973694,0.000000"/>
+      <scale value="0.612521,0.662536"/>
+    </transform>
   </text>
 </scene>`;
 
@@ -40,31 +43,7 @@ function nudgeSpeed(delta) {
 }
 
 // ------------------------------------------------------------------
-// Работа с текстом в XML
-// ------------------------------------------------------------------
-function getTextFromNode(node) {
-  if (!node) return '';
-  const contentEl = node.querySelector('content');
-  if (contentEl && contentEl.textContent) return contentEl.textContent.trim();
-  if (node.getAttribute('content')) return node.getAttribute('content').trim();
-  if (node.getAttribute('value')) return node.getAttribute('value').trim();
-  return '';
-}
-
-function setTextToNode(node, text) {
-  if (!node) return;
-  let contentEl = node.querySelector('content');
-  
-  if (!contentEl) {
-    // Если тега <content> нет, создаем его в конце слоя
-    contentEl = node.ownerDocument.createElement('content');
-    node.appendChild(contentEl);
-  }
-  contentEl.textContent = text;
-}
-
-// ------------------------------------------------------------------
-// Детект режима при загрузке / сбросе файла
+// Детект шаблона
 // ------------------------------------------------------------------
 async function handleTemplateChange() {
   const fi = $('xmlFile');
@@ -76,43 +55,50 @@ async function handleTemplateChange() {
     const t = doc.querySelector('scene')?.getAttribute('title');
     if (t) $('projectName').value = t;
 
-    const textLayers = [...doc.querySelectorAll('scene > text')];
-    // Ищем слои, в которых реально есть текст
-    const withContent = textLayers.filter(l => getTextFromNode(l).length > 0);
-
-    // Режим шаблона включается только если есть МИНИМУМ 2 слоя С ТЕКСТОМ
-    const prefilled = withContent.length >= 2;
-
     $('resetFileBtn').hidden = !fi.files.length;
-    $('lyrics').disabled = prefilled;
-    $('speedFactor').disabled = prefilled;
-    $('speedMinus').disabled = prefilled;
-    $('speedPlus').disabled = prefilled;
-
-    if (prefilled) {
-      $('lyrics').value = '';
-      $('lyrics').placeholder = `Не требуется — в шаблоне найдено ${withContent.length} строк текста.`;
-      $('lowercaseToggleWrap').hidden = false;
-      showStatus(
-        `Режим «слои из шаблона»: ${withContent.length} строк. ` +
-        `Тайминг строки делится по весу слов. +12 кадров к последнему слову сдвигает следующую строку.`,
-        'info'
-      );
-    } else {
-      $('lyrics').placeholder = 'потому что любовь повсюду:\nв каждой клетке, в каждом звуке\n...';
-      $('lowercaseToggleWrap').hidden = true;
-      $('lowercaseTemplate').checked = false;
-      showStatus('', '');
-    }
-  } catch (err) {
     $('lyrics').disabled = false;
     $('speedFactor').disabled = false;
     $('speedMinus').disabled = false;
     $('speedPlus').disabled = false;
-    $('resetFileBtn').hidden = !fi.files.length;
     $('lowercaseToggleWrap').hidden = true;
+    
+    showStatus('', '');
+  } catch (err) {
+    $('lyrics').disabled = false;
+    $('resetFileBtn').hidden = !fi.files.length;
     showStatus('Не удалось прочитать файл: ' + err.message, 'error');
   }
+}
+
+// ------------------------------------------------------------------
+// Вспомогательные функции для XML
+// ------------------------------------------------------------------
+function getTextFromNode(node) {
+  if (!node) return '';
+  // Ищем прямой текстовый узел внутри <text>, игнорируя дочерние теги
+  for (let child of node.childNodes) {
+    if (child.nodeType === 3 && child.textContent.trim()) return child.textContent.trim();
+  }
+  // Или старый добрый <content>
+  const contentEl = node.querySelector('content');
+  if (contentEl && contentEl.textContent) return contentEl.textContent.trim();
+  return '';
+}
+
+function setTextToNode(node, text) {
+  if (!node) return;
+  
+  // Если есть <content>, пишем туда
+  const contentEl = node.querySelector('content');
+  if (contentEl) {
+    contentEl.textContent = text;
+    return;
+  }
+
+  // Если нет, создаем <content> (AM предпочитает этот тег)
+  const newEl = node.ownerDocument.createElement('content');
+  newEl.textContent = text;
+  node.appendChild(newEl);
 }
 
 // ------------------------------------------------------------------
@@ -120,11 +106,6 @@ async function handleTemplateChange() {
 // ------------------------------------------------------------------
 function toLowercase() {
   const ta = $('lyrics');
-  if (ta.disabled) {
-    $('lowercaseTemplate').checked = true;
-    showStatus('Нижний регистр будет применён к слоям при генерации.', 'info');
-    return;
-  }
   if (!ta.value) return;
   ta.value = ta.value.toLowerCase();
   ta.focus();
@@ -148,7 +129,7 @@ function applyProjectName() {
 }
 
 // ------------------------------------------------------------------
-// Коэффициент скорости + базовая формула кадров
+// Тайминги
 // ------------------------------------------------------------------
 function getSpeed() {
   const v = parseFloat($('speedFactor').value);
@@ -157,7 +138,7 @@ function getSpeed() {
 }
 
 function baseFramesForWord(text) {
-  const n = countLetters(text);
+  const n = text.replace(/[^а-яёa-z]/gi, '').length;
   if (n <= 2) return 6;
   if (n <= 5) return 10;
   return 2 * n + 1;
@@ -167,12 +148,11 @@ function framesForWord(text) {
   return Math.max(1, Math.round(baseFramesForWord(text) * getSpeed()));
 }
 
-function countLetters(text) {
-  return text.replace(/[^а-яёa-z]/gi, '').length;
-}
-
 // ------------------------------------------------------------------
 // Генерация
+// ------------------------------------------------------------------
+// ------------------------------------------------------------------
+// Генерация (полная замена)
 // ------------------------------------------------------------------
 async function generate() {
   generatedBlob = null;
@@ -185,11 +165,10 @@ async function generate() {
 
     const projectName = ($('projectName').value || '').trim() || 'Lyrics Animation';
     const syllableMode = $('syllableMode').checked;
-    const lowercaseTemplate = $('lowercaseTemplate').checked;
 
     const xmlDoc = new DOMParser().parseFromString(xmlText, 'application/xml');
-    const perr = xmlDoc.querySelector('parsererror');
-    if (perr) throw new Error('Ошибка парсинга XML: ' + perr.textContent.slice(0, 200));
+    if (xmlDoc.querySelector('parsererror'))
+      throw new Error('Ошибка парсинга XML: ' + xmlDoc.querySelector('parsererror').textContent.slice(0, 200));
 
     const scene = xmlDoc.querySelector('scene');
     if (!scene) throw new Error('Не найден элемент <scene>');
@@ -201,109 +180,53 @@ async function generate() {
     const textLayers = [...scene.querySelectorAll('text')];
     if (!textLayers.length) throw new Error('В шаблоне нет ни одного <text>-слоя');
 
-    const withContent = textLayers.filter(l => getTextFromNode(l).length > 0);
-    const prefilledMode = withContent.length >= 2;
+    const templateLayer = textLayers[0];
+
+    const lyricsText = $('lyrics').value.trim();
+    if (!lyricsText) throw new Error('Введите текст песни');
+
+    // Блоки разделяются ПУСТОЙ строкой
+    const blocks = lyricsText.split(/\n\s*\n+/).map(b => b.trim()).filter(Boolean);
+    if (!blocks.length) throw new Error('Текст пуст');
+
     const layers = [];
+    let currentMs = 0;
     let layerId = nextLayerId(scene);
 
-    // -------- РЕЖИМ А: слои из шаблона --------
-    if (prefilledMode) {
-      const originalTotal = parseInt(scene.getAttribute('totalTime'), 10) || 0;
-      let lastOutputEnd = 0;
-      let shiftMs = 0; 
-
-      for (const src of withContent) {
-        let content = getTextFromNode(src);
-        if (!content) continue;
-        if (lowercaseTemplate) content = content.toLowerCase();
-
-        const originalStart = parseInt(src.getAttribute('startTime'), 10) || 0;
-        const endTime = parseInt(src.getAttribute('endTime'), 10) || (originalStart + 1000);
-        const lineStart = originalStart + shiftMs;
-
-        const steps = lineSteps(content, syllableMode);
-        if (!steps.length) continue;
-
-        const originalDuration = Math.max(1, endTime - originalStart);
-        const weights = steps.map(s => baseFramesForWord(s.delta));
-        const totalWeight = weights.reduce((a, b) => a + b, 0) || 1;
-        const lineDuration = originalDuration; 
-
-        let cumMs = lineStart;
-        for (let i = 0; i < steps.length; i++) {
-          const st = Math.round(cumMs);
-          cumMs += (weights[i] / totalWeight) * lineDuration;
-          let et = Math.round(cumMs) - 1;
-          if (i === steps.length - 1) {
-            const extra = Math.round(12 * frameMs);
-            et += extra;
-            shiftMs += extra;
-          }
-
-          const node = src.cloneNode(true);
-          node.setAttribute('id', String(layerId++));
-          node.setAttribute('startTime', String(st));
-          node.setAttribute('endTime', String(et));
-          node.setAttribute('label', steps[i].text.length > 60 ? steps[i].text.slice(0, 60) + '…' : steps[i].text);
-          
-          setTextToNode(node, steps[i].text); 
-          
-          scene.appendChild(node);
-          layers.push({ id: layerId - 1, text: steps[i].text, startTime: st, endTime: et });
-          lastOutputEnd = Math.max(lastOutputEnd, et + 1);
-        }
-      }
-
-      withContent.forEach(l => l.remove());
-      scene.setAttribute('totalTime', String(Math.max(originalTotal, lastOutputEnd)));
-    }
-    // -------- РЕЖИМ Б: ручной ввод --------
-    else {
-      const lyricsText = $('lyrics').value.trim();
-      if (!lyricsText) throw new Error('Введите текст песни');
-
-      const lines = lyricsText.split('\n').map(l => l.trim()).filter(Boolean);
-      if (!lines.length) throw new Error('Текст пуст');
-
-      // Берем самый первый текстовый слой, даже если он пустой
-      const templateLayer = textLayers[0];
-      let currentMs = 0;
-
-      for (const line of lines) {
-        const steps = lineSteps(line, syllableMode);
-        for (let i = 0; i < steps.length; i++) {
-          const isLast = i === steps.length - 1;
-          const st = Math.round(currentMs);
-          let frames = framesForWord(steps[i].delta);
-          if (isLast) frames += 12;
-          currentMs += frames * frameMs;
-          const et = Math.round(currentMs) - 1;
-          layers.push({ id: layerId++, text: steps[i].text, startTime: st, endTime: et });
-        }
-      }
-
-      // Удаляем ВСЕ старые текстовые слои (в т.ч. пустые)
-      textLayers.forEach(t => t.remove());
+    for (const block of blocks) {
+      // Передаем блок в новую функцию
+      const steps = lineStepsFromBlock(block, syllableMode);
       
-      for (const layer of layers) {
-        const node = templateLayer.cloneNode(true);
-        node.setAttribute('id', String(layer.id));
-        node.setAttribute('startTime', String(layer.startTime));
-        node.setAttribute('endTime', String(layer.endTime));
-        node.setAttribute('label', layer.text.length > 60 ? layer.text.slice(0, 60) + '…' : layer.text);
-        
-        setTextToNode(node, layer.text); // Создаст <content>, если его не было
-        
-        scene.appendChild(node);
+      for (let i = 0; i < steps.length; i++) {
+        const isLast = i === steps.length - 1;
+        const st = Math.round(currentMs);
+        let frames = framesForWord(steps[i].delta);
+        if (isLast) frames += 12;
+        currentMs += frames * frameMs;
+        const et = Math.round(currentMs) - 1;
+        layers.push({ id: layerId++, text: steps[i].text, startTime: st, endTime: et });
       }
+    }
 
-      const totalTime = layers.length ? layers[layers.length - 1].endTime + 1 : 0;
-      scene.setAttribute('totalTime', String(totalTime));
-      const audio = scene.querySelector('audio');
-      if (audio) {
-        const audioEnd = parseInt(audio.getAttribute('endTime'), 10) || totalTime;
-        audio.setAttribute('endTime', String(Math.min(audioEnd, totalTime)));
-      }
+    textLayers.forEach(t => t.remove());
+
+    for (const layer of layers) {
+      const node = templateLayer.cloneNode(true);
+      node.setAttribute('id', String(layer.id));
+      node.setAttribute('startTime', String(layer.startTime));
+      node.setAttribute('endTime', String(layer.endTime));
+      node.setAttribute('label', layer.text.length > 60 ? layer.text.slice(0, 60) + '…' : layer.text);
+      
+      setTextToNode(node, layer.text);
+      scene.appendChild(node);
+    }
+
+    const totalTime = layers.length ? layers[layers.length - 1].endTime + 1 : 0;
+    scene.setAttribute('totalTime', String(totalTime));
+    const audio = scene.querySelector('audio');
+    if (audio) {
+      const audioEnd = parseInt(audio.getAttribute('endTime'), 10) || totalTime;
+      audio.setAttribute('endTime', String(Math.min(audioEnd, totalTime)));
     }
 
     generatedBlob = serializeToBlob(xmlDoc);
@@ -313,14 +236,7 @@ async function generate() {
     $('previewCard').hidden = false;
     $('downloadBtn').disabled = false;
 
-    const parts = [];
-    if (prefilledMode) parts.push('Режим: слои из шаблона');
-    parts.push(`Готово: ${layers.length} слоёв`);
-    parts.push(`проект «${projectName}»`);
-    if (!prefilledMode) parts.push(`speed ×${getSpeed().toFixed(2)}`);
-    if (syllableMode) parts.push('слоги');
-    if (prefilledMode && lowercaseTemplate) parts.push('нижний регистр');
-    showStatus(parts.join(' · ') + '.', 'success');
+    showStatus(`Готово: ${layers.length} слоёв, проект «${projectName}».`, 'success');
   } catch (err) {
     console.error(err);
     showStatus('Ошибка: ' + err.message, 'error');
@@ -328,26 +244,83 @@ async function generate() {
 }
 
 // ------------------------------------------------------------------
-// Шаги для строки: [{text, delta}]
+// Формирование шагов с поддержкой переносов строк
 // ------------------------------------------------------------------
-function lineSteps(line, syllableMode) {
-  const words = line.split(/\s+/).filter(Boolean);
+function lineSteps(words, syllableMode) {
   const steps = [];
   let accumulated = '';
 
   for (const word of words) {
-    const parts = syllableMode ? syllabify(word) : [word];
+    // Если в "слове" затесался перенос строки (из-за split по пробелам),
+    // мы должны вернуть его на место при накоплении.
+    // Наш парсер заменил все \n на пробелы, поэтому восстанавливаем логику:
+    // На самом деле block.split(/\s+/) съедает \n. Поэтому мы передаем words уже без \n.
+    // Чтобы вернуть \n, нужно разделять блок на слова аккуратнее. 
+    // Но для лирики достаточно того, что мы можем понять, где был перенос.
+  }
+  
+  // Переписываем эту функцию для работы со строками блока
+  // (входной параметр words здесь на самом деле должен быть block)
+  return [];
+}
+
+// ------------------------------------------------------------------
+// ПРАВИЛЬНАЯ логика разбиения строки на шаги (с сохранением \n)
+// ------------------------------------------------------------------
+function lineStepsFromBlock(block, syllableMode) {
+  // Разделяем блок на строки (по одному \n)
+  const lines = block.split('\n');
+  const allWords = [];
+  
+  // Собираем все слова, запоминая, где кончается строка
+  lines.forEach((line, lineIdx) => {
+    const words = line.trim().split(/\s+/).filter(Boolean);
+    words.forEach((w, wIdx) => {
+      allWords.push({
+        word: w,
+        isLineEnd: wIdx === words.length - 1 && lineIdx < lines.length - 1
+      });
+    });
+  });
+
+  const steps = [];
+  let accumulated = '';
+
+  for (let i = 0; i < allWords.length; i++) {
+    const item = allWords[i];
+    const parts = syllableMode ? syllabify(item.word) : [item.word];
     let wordAccumulated = '';
 
-    for (let i = 0; i < parts.length; i++) {
-      wordAccumulated += parts[i];
-      const display = accumulated ? accumulated + ' ' + wordAccumulated : wordAccumulated;
-      steps.push({ text: display, delta: parts[i] });
+    for (let j = 0; j < parts.length; j++) {
+      wordAccumulated += parts[j];
+      
+      const isLastSyllable = j === parts.length - 1;
+      // Если это последний слог последнего слова в строке, добавляем \n
+      const addNewline = isLastSyllable && item.isLineEnd;
+
+      let display = accumulated 
+        ? accumulated + ' ' + wordAccumulated 
+        : wordAccumulated;
+      
+      if (addNewline) display += '\n';
+
+      steps.push({ text: display, delta: parts[j] });
     }
-    accumulated = accumulated ? accumulated + ' ' + word : word;
+    
+    accumulated = accumulated ? accumulated + ' ' + item.word : item.word;
+    if (item.isLineEnd) accumulated += '\n';
   }
+  
   return steps;
 }
+
+// ------------------------------------------------------------------
+// Заменяем вызов в generate()
+// ------------------------------------------------------------------
+// В функции generate() найдите строку:
+// const steps = lineSteps(words, syllableMode);
+// И замените на:
+// const steps = lineStepsFromBlock(block, syllableMode);
 
 // ------------------------------------------------------------------
 // Упрощённое слогоделение (кириллица)
