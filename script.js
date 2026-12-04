@@ -335,6 +335,9 @@ async function generate() {
 // ------------------------------------------------------------------
 // Логика разбиения блока на шаги
 // ------------------------------------------------------------------
+// ------------------------------------------------------------------
+// Логика разбиения блока на шаги
+// ------------------------------------------------------------------
 function lineStepsFromBlock(block, syllableMode) {
   const lines = block.split('\n');
   const steps = [];
@@ -344,7 +347,6 @@ function lineStepsFromBlock(block, syllableMode) {
     let words = lines[l].trim().split(/\s+/).filter(Boolean);
     words = processWords(words);
     
-    // Защита: если строка оказалась пустой
     if (words.length === 0) {
       if (l < lines.length - 1 && !accumulated.endsWith('\n')) {
         accumulated += '\n';
@@ -357,33 +359,40 @@ function lineStepsFromBlock(block, syllableMode) {
       const parts = syllableMode ? syllabify(word) : [word];
       let wordAccumulated = '';
 
-      let baseForWord = accumulated;
-      if (baseForWord && !baseForWord.endsWith('\n')) {
-        baseForWord += ' ';
-      }
-
       for (let p = 0; p < parts.length; p++) {
         wordAccumulated += parts[p];
-        let displayText = baseForWord + wordAccumulated;
         
         const isLastSyllable = p === parts.length - 1;
-        const isLineEnd = w === words.length - 1 && l < lines.length - 1;
+        const isLastWord = w === words.length - 1;
+        const isLineEnd = isLastSyllable && isLastWord && l < lines.length - 1;
 
-        if (isLastSyllable && isLineEnd) {
+        // Собираем текущий текст: накопленный ранее + текущий кусок слова
+        let baseForWord = accumulated;
+        // Добавляем пробел только если в accumulated уже что-то есть и это не перенос строки
+        if (baseForWord && !baseForWord.endsWith('\n')) {
+          baseForWord += ' ';
+        }
+        
+        let displayText = baseForWord + wordAccumulated;
+        
+        // Добавляем перенос строки ТОЛЬКО в конце последнего слога последнего слова
+        if (isLineEnd) {
           displayText += '\n';
         }
 
         steps.push({ text: displayText, delta: parts[p] });
       }
 
+      // После завершения слова, добавляем его в accumulated
       if (accumulated && !accumulated.endsWith('\n')) {
         accumulated += ' ' + word;
       } else {
         accumulated += word;
       }
 
-      const isLineEnd = w === words.length - 1 && l < lines.length - 1;
-      if (isLineEnd) {
+      // Если это было последнее слово в строке, добавляем перенос
+      const isLastWord = w === words.length - 1;
+      if (isLastWord && l < lines.length - 1) {
         accumulated += '\n';
       }
     }
