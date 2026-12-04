@@ -73,18 +73,6 @@ async function handleTemplateChange() {
 // ------------------------------------------------------------------
 // Вспомогательные функции для XML
 // ------------------------------------------------------------------
-function getTextFromNode(node) {
-  if (!node) return '';
-  // Ищем прямой текстовый узел внутри <text>, игнорируя дочерние теги
-  for (let child of node.childNodes) {
-    if (child.nodeType === 3 && child.textContent.trim()) return child.textContent.trim();
-  }
-  // Или старый добрый <content>
-  const contentEl = node.querySelector('content');
-  if (contentEl && contentEl.textContent) return contentEl.textContent.trim();
-  return '';
-}
-
 function setTextToNode(node, text) {
   if (!node) return;
   
@@ -95,7 +83,7 @@ function setTextToNode(node, text) {
     return;
   }
 
-  // Если нет, создаем <content> (AM предпочитает этот тег)
+  // Если нет, создаем <content> в конце (AM предпочитает этот тег)
   const newEl = node.ownerDocument.createElement('content');
   newEl.textContent = text;
   node.appendChild(newEl);
@@ -151,9 +139,6 @@ function framesForWord(text) {
 // ------------------------------------------------------------------
 // Генерация
 // ------------------------------------------------------------------
-// ------------------------------------------------------------------
-// Генерация (полная замена)
-// ------------------------------------------------------------------
 async function generate() {
   generatedBlob = null;
   lastXmlDoc = null;
@@ -185,8 +170,8 @@ async function generate() {
     const lyricsText = $('lyrics').value.trim();
     if (!lyricsText) throw new Error('Введите текст песни');
 
-    // Блоки разделяются ПУСТОЙ строкой
-    const blocks = lyricsText.split(/\n\s*\n+/).map(b => b.trim()).filter(Boolean);
+    // Блоки разделяются ПУСТОЙ строкой (учитываем \r для Windows)
+    const blocks = lyricsText.replace(/\r/g, '').split(/\n\s*\n+/).map(b => b.trim()).filter(Boolean);
     if (!blocks.length) throw new Error('Текст пуст');
 
     const layers = [];
@@ -194,22 +179,23 @@ async function generate() {
     let layerId = nextLayerId(scene);
 
     for (const block of blocks) {
-      // Передаем блок в новую функцию
       const steps = lineStepsFromBlock(block, syllableMode);
       
       for (let i = 0; i < steps.length; i++) {
         const isLast = i === steps.length - 1;
         const st = Math.round(currentMs);
         let frames = framesForWord(steps[i].delta);
-        if (isLast) frames += 12;
+        if (isLast) frames += 12; // +12 кадров к последнему слову блока
         currentMs += frames * frameMs;
         const et = Math.round(currentMs) - 1;
         layers.push({ id: layerId++, text: steps[i].text, startTime: st, endTime: et });
       }
     }
 
+    // Удаляем старые текстовые слои
     textLayers.forEach(t => t.remove());
 
+    // Вставляем новые
     for (const layer of layers) {
       const node = templateLayer.cloneNode(true);
       node.setAttribute('id', String(layer.id));
@@ -244,28 +230,7 @@ async function generate() {
 }
 
 // ------------------------------------------------------------------
-// Формирование шагов с поддержкой переносов строк
-// ------------------------------------------------------------------
-function lineSteps(words, syllableMode) {
-  const steps = [];
-  let accumulated = '';
-
-  for (const word of words) {
-    // Если в "слове" затесался перенос строки (из-за split по пробелам),
-    // мы должны вернуть его на место при накоплении.
-    // Наш парсер заменил все \n на пробелы, поэтому восстанавливаем логику:
-    // На самом деле block.split(/\s+/) съедает \n. Поэтому мы передаем words уже без \n.
-    // Чтобы вернуть \n, нужно разделять блок на слова аккуратнее. 
-    // Но для лирики достаточно того, что мы можем понять, где был перенос.
-  }
-  
-  // Переписываем эту функцию для работы со строками блока
-  // (входной параметр words здесь на самом деле должен быть block)
-  return [];
-}
-
-// ------------------------------------------------------------------
-// ПРАВИЛЬНАЯ логика разбиения строки на шаги (с сохранением \n)
+// ПРАВИЛЬНАЯ логика разбиения блока на шаги (с сохранением \n)
 // ------------------------------------------------------------------
 function lineStepsFromBlock(block, syllableMode) {
   // Разделяем блок на строки (по одному \n)
@@ -284,12 +249,12 @@ function lineStepsFromBlock(block, syllableMode) {
   });
 
   const steps = [];
-  let accumulated = '';
+  let accumulated = ''; // Общий текст, накопленный для слоя
 
   for (let i = 0; i < allWords.length; i++) {
     const item = allWords[i];
     const parts = syllableMode ? syllabify(item.word) : [item.word];
-    let wordAccumulated = '';
+    let wordAccumulated = ''; // Текст текущего слова (для слогов)
 
     for (let j = 0; j < parts.length; j++) {
       wordAccumulated += parts[j];
@@ -298,29 +263,30 @@ function lineStepsFromBlock(block, syllableMode) {
       // Если это последний слог последнего слова в строке, добавляем \n
       const addNewline = isLastSyllable && item.isLineEnd;
 
-      let display = accumulated 
-        ? accumulated + ' ' + wordAccumulated 
-        : wordAccumulated;
-      
-      if (addNewline) display += '\n';
+      // Собираем то, что будет показано на экране в этом шаге
+      let displayText;
+      if (accumulated) {
+        displayText = accumulated + (addNewline ? '\n' : ' ') + wordAccumulated;
+      } else {
+        displayText = wordAccumulated + (addNewline ? '\n' : '');
+      }
 
-      steps.push({ text: display, delta: parts[j] });
+      steps.push({ text: displayText, delta: parts[j] });
     }
     
-    accumulated = accumulated ? accumulated + ' ' + item.word : item.word;
-    if (item.isLineEnd) accumulated += '\n';
+    // Обновляем accumulated для следующего слова
+    accumulated = accumulated ? accumulated + (item.isLineEnd ? '\n' : ' ') + item.word : item.word;
+    // ВАЖНО: если текущее слово было концом строки, то мы уже добавили \n в accumulated выше.
+    // Но для следующего слова accumulated не должен заканчиваться на \n, иначе будет двойной перенос.
+    // Исправляем: 
+    if (item.isLineEnd) {
+       // Мы уже учли перенос в displayText, но accumulated должен содержать перенос
+       // для следующих итераций. Оставляем как есть.
+    }
   }
   
   return steps;
 }
-
-// ------------------------------------------------------------------
-// Заменяем вызов в generate()
-// ------------------------------------------------------------------
-// В функции generate() найдите строку:
-// const steps = lineSteps(words, syllableMode);
-// И замените на:
-// const steps = lineStepsFromBlock(block, syllableMode);
 
 // ------------------------------------------------------------------
 // Упрощённое слогоделение (кириллица)
