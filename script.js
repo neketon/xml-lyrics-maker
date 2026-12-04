@@ -76,16 +76,17 @@ async function handleTemplateChange() {
 function setTextToNode(node, text) {
   if (!node) return;
   
-  // Если есть <content>, пишем туда
   const contentEl = node.querySelector('content');
+  // Используем innerHTML и экранируем \n как &#10;, чтобы AM точно понял перенос
+  const safeText = text.replace(/\n/g, '&#10;');
+
   if (contentEl) {
-    contentEl.textContent = text;
+    contentEl.innerHTML = safeText;
     return;
   }
 
-  // Если нет, создаем <content> в конце (AM предпочитает этот тег)
   const newEl = node.ownerDocument.createElement('content');
-  newEl.textContent = text;
+  newEl.innerHTML = safeText;
   node.appendChild(newEl);
 }
 
@@ -239,31 +240,31 @@ function lineStepsFromBlock(block, syllableMode) {
   
   // Собираем все слова, запоминая, где кончается строка
   lines.forEach((line, lineIdx) => {
+    // trim() убирает лишние пробелы по краям, чтобы не было багов с пустыми словами
     const words = line.trim().split(/\s+/).filter(Boolean);
     words.forEach((w, wIdx) => {
       allWords.push({
         word: w,
+        // Если это последнее слово в строке И это не последняя строка в блоке — ставим перенос
         isLineEnd: wIdx === words.length - 1 && lineIdx < lines.length - 1
       });
     });
   });
 
   const steps = [];
-  let accumulated = ''; // Общий текст, накопленный для слоя
+  let accumulated = ''; 
 
   for (let i = 0; i < allWords.length; i++) {
     const item = allWords[i];
     const parts = syllableMode ? syllabify(item.word) : [item.word];
-    let wordAccumulated = ''; // Текст текущего слова (для слогов)
+    let wordAccumulated = ''; 
 
     for (let j = 0; j < parts.length; j++) {
       wordAccumulated += parts[j];
       
       const isLastSyllable = j === parts.length - 1;
-      // Если это последний слог последнего слова в строке, добавляем \n
       const addNewline = isLastSyllable && item.isLineEnd;
 
-      // Собираем то, что будет показано на экране в этом шаге
       let displayText;
       if (accumulated) {
         displayText = accumulated + (addNewline ? '\n' : ' ') + wordAccumulated;
@@ -274,15 +275,8 @@ function lineStepsFromBlock(block, syllableMode) {
       steps.push({ text: displayText, delta: parts[j] });
     }
     
-    // Обновляем accumulated для следующего слова
+    // Накапливаем текст для следующего слова
     accumulated = accumulated ? accumulated + (item.isLineEnd ? '\n' : ' ') + item.word : item.word;
-    // ВАЖНО: если текущее слово было концом строки, то мы уже добавили \n в accumulated выше.
-    // Но для следующего слова accumulated не должен заканчиваться на \n, иначе будет двойной перенос.
-    // Исправляем: 
-    if (item.isLineEnd) {
-       // Мы уже учли перенос в displayText, но accumulated должен содержать перенос
-       // для следующих итераций. Оставляем как есть.
-    }
   }
   
   return steps;
