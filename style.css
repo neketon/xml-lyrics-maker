@@ -465,3 +465,11 @@ button:disabled {
   color: #eab308;
   border: 1px solid rgba(234, 179, 8, 0.25);
 }
+#speedRow.is-disabled {
+  opacity: 0.4;
+  pointer-events: none;
+}
+#speedRow.is-disabled input,
+#speedRow.is-disabled button {
+  cursor: not-allowed;
+}
