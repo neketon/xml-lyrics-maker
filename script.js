@@ -234,19 +234,33 @@ async function generate() {
 // ПРАВИЛЬНАЯ логика разбиения блока на шаги (с сохранением \n)
 // ------------------------------------------------------------------
 function lineStepsFromBlock(block, syllableMode) {
-  // Разделяем блок на строки (по одному \n)
   const lines = block.split('\n');
   const allWords = [];
   
-  // Собираем все слова, запоминая, где кончается строка
   lines.forEach((line, lineIdx) => {
-    // trim() убирает лишние пробелы по краям, чтобы не было багов с пустыми словами
-    const words = line.trim().split(/\s+/).filter(Boolean);
-    words.forEach((w, wIdx) => {
+    // Разбиваем строку на слова
+    let words = line.split(/\s+/).filter(w => w.length > 0);
+    
+    // Склеиваем тире/дефисы с предыдущим словом, чтобы они не считались отдельными словами
+    const cleanedWords = [];
+    for (let i = 0; i < words.length; i++) {
+      const w = words[i];
+      // Если это просто тире или дефис (—, –, -)
+      if (/^[—–-]+$/.test(w)) {
+        if (cleanedWords.length > 0) {
+          // Приклеиваем к предыдущему слову
+          cleanedWords[cleanedWords.length - 1] += ' ' + w;
+        }
+      } else {
+        cleanedWords.push(w);
+      }
+    }
+
+    cleanedWords.forEach((w, wIdx) => {
       allWords.push({
         word: w,
-        // Если это последнее слово в строке И это не последняя строка в блоке — ставим перенос
-        isLineEnd: wIdx === words.length - 1 && lineIdx < lines.length - 1
+        // Флаг "конец строки" ставится только для последнего элемента в массиве
+        isLineEnd: wIdx === cleanedWords.length - 1 && lineIdx < lines.length - 1
       });
     });
   });
@@ -275,7 +289,7 @@ function lineStepsFromBlock(block, syllableMode) {
       steps.push({ text: displayText, delta: parts[j] });
     }
     
-    // Накапливаем текст для следующего слова
+    // Накапливаем текст для следующего шага
     accumulated = accumulated ? accumulated + (item.isLineEnd ? '\n' : ' ') + item.word : item.word;
   }
   
