@@ -59,21 +59,36 @@ async function handleTemplateChange() {
     const prefilled = textLayers.length >= 2;
 
     $('resetFileBtn').hidden = !fi.files.length;
-    $('lyrics').disabled = false;
     
+    // Блокируем скорость, если слоев 2 и более (в любом случае)
     $('speedFactor').disabled = prefilled;
     $('speedMinus').disabled = prefilled;
     $('speedPlus').disabled = prefilled;
     $('lowercaseToggleWrap').hidden = !prefilled;
-    
+
+    // Проверяем, есть ли уже текст в слоях
+    const hasTextInXml = textLayers.some(l => {
+      const content = l.querySelector('content');
+      return content && content.textContent.trim().length > 0;
+    });
+
     if (prefilled) {
-      $('lowercaseTemplate').checked = false;
-      showStatus(
-        `Режим шаблона: ${textLayers.length} слоев в XML. ` +
-        `Введите текст (пустая строка = новый слой). Тайминги строго из XML.`,
-        'info'
-      );
+      if (hasTextInXml) {
+        // РЕЖИМ: Текст уже в XML
+        $('lyrics').value = '';
+        $('lyrics').disabled = true;
+        $('lyrics').placeholder = 'В шаблоне уже есть текст. Генерация возьмет его из XML.';
+        showStatus(`Режим текста из XML: найдено ${textLayers.length} слоев с текстом. Тайминги строго из XML.`, 'info');
+      } else {
+        // РЕЖИМ: Пустые слои в XML, текст вводим в поле
+        $('lyrics').disabled = false;
+        $('lyrics').placeholder = 'Введите текст. Каждая пустая строка создаст новый слой в рамках таймингов из XML.';
+        showStatus(`Режим пустых слоев: ${textLayers.length} слоев. Текст берется из поля ввода.`, 'info');
+      }
     } else {
+      // Ручной режим (дефолтный шаблон)
+      $('lyrics').disabled = false;
+      $('lyrics').placeholder = 'потому что любовь повсюду...';
       showStatus('', '');
     }
   } catch (err) {
@@ -100,8 +115,19 @@ function setTextToNode(node, text) {
   node.appendChild(newEl);
 }
 
+function getTextFromNode(node) {
+  if (!node) return '';
+  const contentEl = node.querySelector('content');
+  if (contentEl) return contentEl.textContent.trim();
+  return '';
+}
+
 function toLowercase() {
   const ta = $('lyrics');
+  if (ta.disabled) {
+    $('lowercaseTemplate').checked = true;
+    return;
+  }
   if (!ta.value) return;
   ta.value = ta.value.toLowerCase();
   ta.focus();
@@ -174,12 +200,8 @@ async function generate() {
 
     const templateLayer = textLayers[0];
     const prefilledMode = textLayers.length >= 2;
-
-    const lyricsText = $('lyrics').value.trim();
-    if (!lyricsText) throw new Error('Введите текст песни');
-
-    const blocks = lyricsText.replace(/\r/g, '').split(/\n\s*\n+/).map(b => b.trim()).filter(Boolean);
-    if (!blocks.length) throw new Error('Текст пуст');
+    
+    const hasTextInXml = textLayers.some(l => getTextFromNode(l).length > 0);
 
     const layers = [];
     let currentMs = 0;
@@ -187,10 +209,30 @@ async function generate() {
 
     // -------- РЕЖИМ А: Слои из шаблона (строгий тайминг из XML) --------
     if (prefilledMode) {
-      for (let i = 0; i < blocks.length; i++) {
-        let block = blocks[i];
-        if (lowercaseTemplate) block = block.toLowerCase();
+      // Получаем блоки текста либо из XML, либо из поля ввода
+      let blocks = [];
+      
+      if (hasTextInXml) {
+        // Текст из XML
+        blocks = textLayers.map(l => {
+          let txt = getTextFromNode(l);
+          if (lowercaseTemplate) txt = txt.toLowerCase();
+          return txt;
+        }).filter(Boolean);
+      } else {
+        // Текст из поля ввода (разбиваем по пустым строкам)
+        const lyricsText = $('lyrics').value.trim();
+        if (!lyricsText) throw new Error('Введите текст песни');
+        blocks = lyricsText.replace(/\r/g, '').split(/\n\s*\n+/).map(b => b.trim()).filter(Boolean);
+        if (lowercaseTemplate) blocks = blocks.map(b => b.toLowerCase());
+      }
 
+      if (!blocks.length) throw new Error('Нет текста для генерации');
+
+      for (let i = 0; i < blocks.length; i++) {
+        const block = blocks[i];
+
+        // Берем точное время из XML-слоя (если блоков больше, добавляем по 3000мс)
         let st = 0;
         let et = 0;
         if (i < textLayers.length) {
@@ -213,6 +255,7 @@ async function generate() {
           cumMs += (weights[j] / totalWeight) * durationMs;
           let stepEt = Math.round(cumMs) - 1;
           
+          // Последнее слово блока строго заканчивается на endTime из XML
           if (j === steps.length - 1) {
             stepEt = et;
           }
@@ -227,6 +270,11 @@ async function generate() {
     }
     // -------- РЕЖИМ Б: Ручной ввод --------
     else {
+      const lyricsText = $('lyrics').value.trim();
+      if (!lyricsText) throw new Error('Введите текст песни');
+
+      const blocks = lyricsText.replace(/\r/g, '').split(/\n\s*\n+/).map(b => b.trim()).filter(Boolean);
+      
       for (const block of blocks) {
         const steps = lineStepsFromBlock(block, syllableMode);
         for (let i = 0; i < steps.length; i++) {
@@ -271,7 +319,9 @@ async function generate() {
     $('downloadBtn').disabled = false;
 
     const statusParts = [];
-    if (prefilledMode) statusParts.push('Режим: строгий тайминг из XML');
+    if (prefilledMode) {
+      statusParts.push(hasTextInXml ? 'Текст из XML' : 'Текст из поля (пустые слои)');
+    }
     statusParts.push(`${layers.length} слоёв`);
     if (syllableMode) statusParts.push('слоги');
     
@@ -292,8 +342,6 @@ function lineStepsFromBlock(block, syllableMode) {
 
   for (let l = 0; l < lines.length; l++) {
     let words = lines[l].trim().split(/\s+/).filter(Boolean);
-    
-    // Предобработка: приклеиваем тире к предыдущим, а "в" и "к" — к следующим
     words = processWords(words);
     
     // Защита: если строка оказалась пустой
@@ -344,7 +392,7 @@ function lineStepsFromBlock(block, syllableMode) {
   return steps;
 }
 
-// Безопасная обработка слов (без мутации исходного массива)
+// Безопасная обработка слов
 function processWords(words) {
   let result = [];
   let prefix = "";
@@ -371,7 +419,6 @@ function processWords(words) {
     prefix = "";
   }
 
-  // Если текст кончился на предлог, просто добавляем его в конец
   if (prefix) result.push(prefix.trim());
   
   return result;
