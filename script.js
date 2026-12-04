@@ -338,22 +338,21 @@ async function generate() {
 // ------------------------------------------------------------------
 // Логика разбиения блока на шаги
 // ------------------------------------------------------------------
+// ------------------------------------------------------------------
+// Логика разбиения блока на шаги (ИСПРАВЛЕНО)
+// ------------------------------------------------------------------
 function lineStepsFromBlock(block, syllableMode) {
   const lines = block.split('\n');
   const steps = [];
-  let accumulated = ''; 
+  
+  // Массив для хранения уже завершенных слов/строк
+  let accumulatedWords = []; 
+  let currentLineWords = [];
 
   for (let l = 0; l < lines.length; l++) {
     let words = lines[l].trim().split(/\s+/).filter(Boolean);
     words = processWords(words);
     
-    if (words.length === 0) {
-      if (l < lines.length - 1 && !accumulated.endsWith('\n')) {
-        accumulated += '\n';
-      }
-      continue;
-    }
-
     for (let w = 0; w < words.length; w++) {
       const word = words[w];
       const parts = syllableMode ? syllabify(word) : [word];
@@ -362,39 +361,52 @@ function lineStepsFromBlock(block, syllableMode) {
       for (let p = 0; p < parts.length; p++) {
         wordAccumulated += parts[p];
         
-        const isLastSyllable = p === parts.length - 1;
-        const isLastWord = w === words.length - 1;
-        const isLineEnd = isLastSyllable && isLastWord && l < lines.length - 1;
+        // Собираем текущее слово
+        let currentWordText = wordAccumulated;
+        
+        // Если это конец слова (последний слог или нет слогов)
+        if (p === parts.length - 1) {
+          currentLineWords.push(currentWordText);
+        }
 
-        // Собираем текущий текст: накопленный ранее + текущий кусок слова
-        let baseForWord = accumulated;
-        // Добавляем пробел только если в accumulated уже что-то есть и это не перенос строки
-        if (baseForWord && !baseForWord.endsWith('\n')) {
-          baseForWord += ' ';
-        }
+        // Формируем текст для отображения на этом шаге
+        let displayLines = [...accumulatedWords];
+        let tempLine = [...currentLineWords];
         
-        let displayText = baseForWord + wordAccumulated;
-        
-        // Добавляем перенос строки ТОЛЬКО в конце последнего слога последнего слова
-        if (isLineEnd) {
-          displayText += '\n';
+        // Если слово еще не завершено, добавляем его кусочек в конец
+        if (p < parts.length - 1) {
+          tempLine.push(wordAccumulated);
+        } else {
+          // Если слово завершено, оно уже есть в currentLineWords, просто берем его
+          // Но чтобы не дублировать, если мы только что добавили, убираем
+          tempLine.pop(); 
+          tempLine.push(wordAccumulated);
         }
+
+        // Склеиваем завершенные строки и текущую
+        let displayText = displayLines.join('\n');
+        if (displayText) displayText += '\n';
+        displayText += tempLine.join(' ');
 
         steps.push({ text: displayText, delta: parts[p] });
       }
-
-      // После завершения слова, добавляем его в accumulated
-      if (accumulated && !accumulated.endsWith('\n')) {
-        accumulated += ' ' + word;
-      } else {
-        accumulated += word;
+      
+      // Когда слово полностью отработано, обновляем массив
+      if (w === words.length - 1 && l < lines.length - 1) {
+        // Это конец строки, переносим текущие слова в завершенные с добавлением \n
+        accumulatedWords.push(currentLineWords.join(' '));
+        currentLineWords = [];
+      } else if (w === words.length - 1) {
+        // Это конец блока, просто добавляем в текущую (хотя это будет последний шаг)
+        accumulatedWords.push(currentLineWords.join(' '));
+        currentLineWords = [];
       }
-
-      // Если это было последнее слово в строке, добавляем перенос
-      const isLastWord = w === words.length - 1;
-      if (isLastWord && l < lines.length - 1) {
-        accumulated += '\n';
-      }
+    }
+    
+    // Если строка была пустой, но не последняя, сохраняем пустую строку
+    if (words.length === 0 && l < lines.length - 1) {
+      accumulatedWords.push(currentLineWords.join(' '));
+      currentLineWords = [];
     }
   }
   
