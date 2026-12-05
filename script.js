@@ -5,18 +5,156 @@ let generatedBlob = null;
 let lastXmlDoc = null;
 
 // ------------------------------------------------------------------
-// Встроенный шаблон по умолчанию
+// Встроенный шаблон по умолчанию (шаблон pops)
 // ------------------------------------------------------------------
 const DEFAULT_TEMPLATE = `<?xml version='1.0' encoding='UTF-8' ?>
-<scene title="Шаблон" width="1440" height="1080" exportWidth="1920" exportHeight="1080" bgcolor="#FF000000" totalTime="14233" fps="30" modifiedTime="1795638324506" amver="871" ffver="107" am="com.alightcreative.motion/6.2.61" amplatform="ios" precompose="dynamicResolution" retime="freeze">
-  <media uri="am-internal:///32FAA49D17E945F64998CA7EE36570884FCC9BD2.MP4" type="video/mp4" duration="18273" size="743292" fps="30" infoUpdated="1795269468790" width="768" height="576"/>
-  <audio id="1" startTime="0" endTime="14233" src="am-internal:///32FAA49D17E945F64998CA7EE36570884FCC9BD2.MP4"/>
-  <text id="2" label="Слой текста" startTime="0" endTime="14233" fillType="color" size="24.000000" font="imported?name=arialnarrow.ttf" wrapWidth="1182" align="center">
+<!--
+Created by Alight Motion (http://alightmotion.com)
+Exported: 2026-12-05 03:50 PM
+6.2.61 (871)
+-->
+<scene title="шаблон pops" width="1440" height="1080" exportWidth="1920" exportHeight="1080" bgcolor="#FF000000" totalTime="27699" fps="30" modifiedTime="1796475017388" amver="871" ffver="107" am="com.alightcreative.motion/6.2.61" amplatform="ios" precompose="dynamicResolution" retime="freeze">
+  <embedScene id="2" label="распаковать группу (для пользователя)" startTime="0" endTime="17033" fillType="intrinsic">
+    <transform>
+      <location value="1024.000000,576.000000,0.000000"/>
+    </transform>
+    <fillColor value="#FF000000"/>
+    <scene title="" width="2050" height="1154" exportWidth="1920" exportHeight="1080" bgcolor="#00000000" totalTime="17033" fps="30" modifiedTime="0" amver="871" ffver="107" am="com.alightcreative.motion/6.2.61" amplatform="ios" precompose="dynamicResolution" retime="off">
+      <shape id="100" label="колоринг старый" startTime="0" endTime="17033" fillType="color" s=".rect">
+        <transform>
+          <location value="1024.000000,576.000000,0.000000"/>
+          <scale value="10.240000,5.760000"/>
+          <opacity value="0.150000"/>
+        </transform>
+        <fillColor value="#FF4845B0"/>
+        <effect id="com.alightcreative.effects.lift" locallyApplied="true"/>
+        <effect id="com.alightcreative.effects.exposure" locallyApplied="true">
+          <property name="exposure" type="float" value="-0.400000"/>
+          <property name="gamma" type="float" value="0.935000"/>
+        </effect>
+        <effect id="com.alightcreative.effects.satvib" locallyApplied="true">
+          <property name="vib" type="float" value="1.050000"/>
+        </effect>
+        <effect id="com.alightcreative.effects.softglow" locallyApplied="true">
+          <property name="alpha" type="float" value="0.900000"/>
+          <property name="blend" type="float" value="0.030000"/>
+          <property name="brightness" type="float" value="1.600000"/>
+          <property name="color" type="color" value="#FFFFFFFF"/>
+          <property name="contrast" type="float" value="0.300000"/>
+          <property name="highlights" type="float" value="1.000000"/>
+          <property name="strength" type="float" value="0.700000"/>
+        </effect>
+        <effect id="com.alightcreative.effects.exposure" locallyApplied="true">
+          <property name="exposure" type="float" value="0.330000"/>
+          <property name="gamma" type="float" value="0.980000"/>
+        </effect>
+      </shape>
+      <shape id="101" label="эффекты для фонов" hidden="true" startTime="0" endTime="999" fillType="color" s=".rect">
+        <transform>
+          <location value="720.000000,540.000000,0.000000"/>
+        </transform>
+        <fillColor value="#FFCB5583"/>
+        <effect id="com.alightcreative.effects.exposure" locallyApplied="true">
+          <property name="exposure" type="float" value="-0.200000"/>
+          <property name="gamma" type="float" value="0.825000"/>
+          <property name="offset" type="float" value="0.020000"/>
+        </effect>
+        <effect id="com.alightcreative.effects.highlightshadow" locallyApplied="true">
+          <property name="highlights" type="float" value="1.370000"/>
+          <property name="shadows" type="float" value="1.050000"/>
+        </effect>
+        <effect id="com.alightcreative.effects.colorbalance" locallyApplied="true">
+          <property name="crLow" type="float" value="-5.000000"/>
+          <property name="ybLow" type="float" value="5.000000"/>
+        </effect>
+        <effect id="com.alightcreative.effects.satvib" locallyApplied="true">
+          <property name="saturation" type="float" value="-0.175000"/>
+          <property name="vib" type="float" value="1.240000"/>
+        </effect>
+        <effect id="com.alightcreative.effects.tile" locallyApplied="true">
+          <property name="mirror" type="bool" value="true"/>
+          <property name="scale" type="float" value="1.025000"/>
+        </effect>
+        <effect id="com.alightcreative.effects.randomdisplace" locallyApplied="true">
+          <property name="evolution" type="float">
+            <kf t="0.000000" v="0.000000"/>
+            <kf t="0.999042" v="15.000000"/>
+          </property>
+          <property name="mag" type="float" value="3.100000"/>
+          <property name="scatter" type="float" value="0.740000"/>
+        </effect>
+        <effect id="com.alightcreative.effects.oscillate3" locallyApplied="true">
+          <property name="angle" type="float" value="0.000000"/>
+          <property name="freq" type="float" value="0.250000"/>
+          <property name="mag" type="float" value="3.500000"/>
+        </effect>
+        <effect id="com.alightcreative.effects.pulsate2" locallyApplied="true">
+          <property name="freq" type="float" value="4.000000"/>
+          <property name="maxsize" type="float" value="1.003000"/>
+          <property name="minsize" type="float" value="0.999000"/>
+          <property name="type" type="int" value="1"/>
+        </effect>
+        <effect id="com.alightcreative.effects.swing2" locallyApplied="true">
+          <property name="a1" type="float" value="-0.200000"/>
+          <property name="a2" type="float" value="0.200000"/>
+          <property name="freq" type="float" value="0.500000"/>
+          <property name="type" type="int" value="1"/>
+        </effect>
+        <effect id="com.alightcreative.effects.highlightshadow" locallyApplied="true">
+          <property name="highlights" type="float" value="0.000000"/>
+        </effect>
+        <effect id="com.alightcreative.effects.highlightshadow" locallyApplied="true">
+          <property name="highlights" type="float" value="0.000000"/>
+        </effect>
+        <effect id="com.alightcreative.effects.highlightshadow" locallyApplied="true">
+          <property name="highlights" type="float" value="1.400000"/>
+        </effect>
+        <effect id="com.alightcreative.effects.satvib" hidden="true" locallyApplied="true">
+          <property name="saturation" type="float" value="0.040000"/>
+          <property name="vib" type="float" value="1.050000"/>
+        </effect>
+        <effect id="com.alightcreative.effects.gaussianblur" locallyApplied="true">
+          <property name="strength" type="float" value="0.010000"/>
+        </effect>
+        <effect id="com.alightcreative.effects.flicker2" locallyApplied="true">
+          <property name="freq" type="float" value="9.800000"/>
+          <property name="mag" type="float" value="0.030000"/>
+        </effect>
+      </shape>
+    </scene>
+  </embedScene>
+  <text id="1" label="текст текст  текст текст" startTime="0" endTime="27699" fillType="color" size="24.000000" font="imported?name=arialnarrow.ttf" wrapWidth="1247" align="center">
     <transform>
       <location value="718.173706,533.973694,0.000000"/>
-      <scale value="0.612521,0.662536"/>
+      <scale value="0.642978,0.694389"/>
     </transform>
-  </text>
+    <effect id="com.alightcreative.effects.textspacing" locallyApplied="true">
+      <property name="letterspacing" type="float" value="-0.015000"/>
+      <property name="linespacing" type="float" value="0.950000"/>
+    </effect>
+    <effect id="com.alightcreative.effects.pinchbulge2" locallyApplied="true">
+      <property name="radius" type="float" value="2.500000"/>
+      <property name="strength" type="float" value="0.400000"/>
+    </effect>
+    <effect id="com.alightcreative.effects.stretch2" locallyApplied="true">
+      <property name="scale" type="float" value="0.970000"/>
+    </effect>
+    <effect id="com.alightcreative.effects.stretch2" locallyApplied="true">
+      <property name="angle" type="float" value="90.000000"/>
+      <property name="scale" type="float" value="0.910000"/>
+    </effect>
+    <path-stroke direction="centered" end-size="1.5">
+      <color value="#FFFFFFFF"/>
+      <size value="0.000000"/>
+    </path-stroke>
+    <shadow direction="outside">
+      <opacity value="0.800000"/>
+      <size value="1.000000"/>
+      <hardness value="1.000000"/>
+      <offset value="-3.000000,-3.000000"/>
+    </shadow>
+    <content>текст</content>
+</text>
 </scene>`;
 
 // ------------------------------------------------------------------
@@ -60,33 +198,25 @@ async function handleTemplateChange() {
 
     $('resetFileBtn').hidden = !fi.files.length;
     
-    // Блокируем скорость, если слоев 2 и более (в любом случае)
     $('speedFactor').disabled = prefilled;
     $('speedMinus').disabled = prefilled;
     $('speedPlus').disabled = prefilled;
     $('lowercaseToggleWrap').hidden = !prefilled;
 
-    // Проверяем, есть ли уже текст в слоях
-    const hasTextInXml = textLayers.some(l => {
-      const content = l.querySelector('content');
-      return content && content.textContent.trim().length > 0;
-    });
+    const hasTextInXml = textLayers.some(l => getTextFromNode(l).length > 0);
 
     if (prefilled) {
       if (hasTextInXml) {
-        // РЕЖИМ: Текст уже в XML
         $('lyrics').value = '';
         $('lyrics').disabled = true;
         $('lyrics').placeholder = 'В шаблоне уже есть текст. Генерация возьмет его из XML.';
         showStatus(`Режим текста из XML: найдено ${textLayers.length} слоев с текстом. Тайминги строго из XML.`, 'info');
       } else {
-        // РЕЖИМ: Пустые слои в XML, текст вводим в поле
         $('lyrics').disabled = false;
         $('lyrics').placeholder = 'Введите текст. Каждая пустая строка создаст новый слой в рамках таймингов из XML.';
         showStatus(`Режим пустых слоев: ${textLayers.length} слоев. Текст берется из поля ввода.`, 'info');
       }
     } else {
-      // Ручной режим (дефолтный шаблон)
       $('lyrics').disabled = false;
       $('lyrics').placeholder = 'потому что любовь повсюду...';
       showStatus('', '');
@@ -104,14 +234,14 @@ async function handleTemplateChange() {
 function setTextToNode(node, text) {
   if (!node) return;
   const contentEl = node.querySelector('content');
-  const safeText = text.replace(/\n/g, '&#10;');
-
+  
   if (contentEl) {
-    contentEl.innerHTML = safeText;
+    contentEl.textContent = text;
     return;
   }
+  
   const newEl = node.ownerDocument.createElement('content');
-  newEl.innerHTML = safeText;
+  newEl.textContent = text;
   node.appendChild(newEl);
 }
 
@@ -230,7 +360,6 @@ async function generate() {
         let st = 0;
         let et = 0;
         
-        // Берем слой-источник для этого конкретного блока
         const sourceLayer = i < textLayers.length ? textLayers[i] : textLayers[textLayers.length - 1];
 
         if (i < textLayers.length) {
@@ -262,7 +391,7 @@ async function generate() {
             text: steps[j].text, 
             startTime: stepSt, 
             endTime: stepEt,
-            templateNode: sourceLayer // Сохраняем ссылку на конкретный слой-источник
+            templateNode: sourceLayer
           });
         }
         currentMs = et + 1;
@@ -311,7 +440,6 @@ async function generate() {
 
     textLayers.forEach(t => t.remove());
 
-    // Создаем новые слои, клонируя ИХ РОДНЫЕ шаблоны
     for (const layer of layers) {
       const node = layer.templateNode.cloneNode(true);
       node.setAttribute('id', String(layer.id));
@@ -343,15 +471,14 @@ async function generate() {
     showStatus('Ошибка: ' + err.message, 'error');
   }
 }
+
 // ------------------------------------------------------------------
-// ------------------------------------------------------------------
-// Логика разбиения блока на шаги (ИСПРАВЛЕНО)
+// Логика разбиения блока на шаги
 // ------------------------------------------------------------------
 function lineStepsFromBlock(block, syllableMode) {
   const lines = block.split('\n');
   const steps = [];
   
-  // Массив для хранения уже завершенных слов/строк
   let accumulatedWords = []; 
   let currentLineWords = [];
 
@@ -359,6 +486,14 @@ function lineStepsFromBlock(block, syllableMode) {
     let words = lines[l].trim().split(/\s+/).filter(Boolean);
     words = processWords(words);
     
+    if (words.length === 0) {
+      if (l < lines.length - 1 && !accumulatedWords.join('\n').endsWith('\n')) {
+        accumulatedWords.push(currentLineWords.join(' '));
+        currentLineWords = [];
+      }
+      continue;
+    }
+
     for (let w = 0; w < words.length; w++) {
       const word = words[w];
       const parts = syllableMode ? syllabify(word) : [word];
@@ -367,29 +502,20 @@ function lineStepsFromBlock(block, syllableMode) {
       for (let p = 0; p < parts.length; p++) {
         wordAccumulated += parts[p];
         
-        // Собираем текущее слово
-        let currentWordText = wordAccumulated;
-        
-        // Если это конец слова (последний слог или нет слогов)
         if (p === parts.length - 1) {
-          currentLineWords.push(currentWordText);
+          currentLineWords.push(wordAccumulated);
         }
 
-        // Формируем текст для отображения на этом шаге
         let displayLines = [...accumulatedWords];
         let tempLine = [...currentLineWords];
         
-        // Если слово еще не завершено, добавляем его кусочек в конец
         if (p < parts.length - 1) {
           tempLine.push(wordAccumulated);
         } else {
-          // Если слово завершено, оно уже есть в currentLineWords, просто берем его
-          // Но чтобы не дублировать, если мы только что добавили, убираем
           tempLine.pop(); 
           tempLine.push(wordAccumulated);
         }
 
-        // Склеиваем завершенные строки и текущую
         let displayText = displayLines.join('\n');
         if (displayText) displayText += '\n';
         displayText += tempLine.join(' ');
@@ -397,29 +523,16 @@ function lineStepsFromBlock(block, syllableMode) {
         steps.push({ text: displayText, delta: parts[p] });
       }
       
-      // Когда слово полностью отработано, обновляем массив
-      if (w === words.length - 1 && l < lines.length - 1) {
-        // Это конец строки, переносим текущие слова в завершенные с добавлением \n
-        accumulatedWords.push(currentLineWords.join(' '));
-        currentLineWords = [];
-      } else if (w === words.length - 1) {
-        // Это конец блока, просто добавляем в текущую (хотя это будет последний шаг)
+      if (w === words.length - 1) {
         accumulatedWords.push(currentLineWords.join(' '));
         currentLineWords = [];
       }
-    }
-    
-    // Если строка была пустой, но не последняя, сохраняем пустую строку
-    if (words.length === 0 && l < lines.length - 1) {
-      accumulatedWords.push(currentLineWords.join(' '));
-      currentLineWords = [];
     }
   }
   
   return steps;
 }
 
-// Безопасная обработка слов
 function processWords(words) {
   let result = [];
   let prefix = "";
@@ -427,13 +540,11 @@ function processWords(words) {
   for (let i = 0; i < words.length; i++) {
     let w = words[i];
     
-    // 1. Приклеиваем "в" и "к" к следующему слову через префикс
     if (/^(в|к)$/i.test(w) && i + 1 < words.length) {
       prefix += w + " ";
       continue;
     }
 
-    // 2. Приклеиваем знаки препинания к предыдущему слову
     const isOnlyPunct = /^[^\wа-яёА-ЯЁ]+$/i.test(w);
     if (isOnlyPunct && result.length > 0 && !prefix) {
       const isDash = ['-', '—', '–'].includes(w);
@@ -441,7 +552,6 @@ function processWords(words) {
       continue;
     }
 
-    // 3. Обычное слово (с учетом накопленного префикса)
     result.push(prefix + w);
     prefix = "";
   }
