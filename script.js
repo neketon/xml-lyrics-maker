@@ -3,9 +3,10 @@
 const $ = (id) => document.getElementById(id);
 let generatedBlob = null;
 let lastXmlDoc = null;
+let previewTimeoutId = null; // Храним ID таймера, чтобы останавливать предпросмотр
 
 // ------------------------------------------------------------------
-// Встроенный шаблон по умолчанию (шаблон pops)
+// Встроенный шаблон по умолчанию
 // ------------------------------------------------------------------
 const DEFAULT_TEMPLATE = `<?xml version='1.0' encoding='UTF-8' ?>
 <!--
@@ -172,12 +173,37 @@ $('resetFileBtn').addEventListener('click', () => {
 });
 $('speedMinus').addEventListener('click', () => nudgeSpeed(-0.05));
 $('speedPlus').addEventListener('click', () => nudgeSpeed(0.05));
+$('clearBtn').addEventListener('click', clearPreview);
+
+// Взаимоисключающие режимы слогоделения
+$('syllableMode')?.addEventListener('change', () => {
+  if ($('syllableMode').checked && $('twoSyllableMode')) {
+    $('twoSyllableMode').checked = false;
+  }
+});
+$('twoSyllableMode')?.addEventListener('change', () => {
+  if ($('twoSyllableMode').checked && $('syllableMode')) {
+    $('syllableMode').checked = false;
+  }
+});
 
 function nudgeSpeed(delta) {
   const inp = $('speedFactor');
   const cur = parseFloat(inp.value) || 1.0;
   const next = Math.round((cur + delta) * 100) / 100;
   inp.value = Math.min(4, Math.max(0.25, next)).toFixed(2);
+}
+
+// ------------------------------------------------------------------
+// Очистка предпросмотра
+// ------------------------------------------------------------------
+function clearPreview() {
+  clearTimeout(previewTimeoutId);
+  $('preview').innerHTML = '<span style="color:#555;font-size:0.9rem">— предпросмотр очищен —</span>';
+  $('downloadBtn').disabled = true;
+  $('clearBtn').disabled = true;
+  generatedBlob = null;
+  lastXmlDoc = null;
 }
 
 // ------------------------------------------------------------------
@@ -197,7 +223,7 @@ async function handleTemplateChange() {
     const prefilled = textLayers.length >= 2;
 
     $('resetFileBtn').hidden = !fi.files.length;
-    
+
     $('speedFactor').disabled = prefilled;
     $('speedMinus').disabled = prefilled;
     $('speedPlus').disabled = prefilled;
@@ -234,12 +260,12 @@ async function handleTemplateChange() {
 function setTextToNode(node, text) {
   if (!node) return;
   const contentEl = node.querySelector('content');
-  
+
   if (contentEl) {
     contentEl.textContent = text;
     return;
   }
-  
+
   const newEl = node.ownerDocument.createElement('content');
   newEl.textContent = text;
   node.appendChild(newEl);
@@ -250,6 +276,33 @@ function getTextFromNode(node) {
   const contentEl = node.querySelector('content');
   if (contentEl) return contentEl.textContent.trim();
   return '';
+}
+
+// Санитизация имени файла из title
+function sanitizeFilename(name) {
+  return (name || 'lyrics_animation')
+    .replace(/[\\/:*?"<>|]/g, '_')
+    .replace(/\s+/g, '_')
+    .replace(/_+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    || 'lyrics_animation';
+}
+
+// ------------------------------------------------------------------
+// Обработка защищённых слов: /слово/ — не разбивается на слоги
+// ------------------------------------------------------------------
+function tokenizeProtected(line) {
+  const tokens = [];
+  const re = /(\/[^\/]+\/)|([^\s\/]+)/g;
+  let m;
+  while ((m = re.exec(line)) !== null) {
+    if (m[1]) {
+      tokens.push({ text: m[1].slice(1, -1), protected: true });
+    } else if (m[2]) {
+      tokens.push({ text: m[2], protected: false });
+    }
+  }
+  return tokens;
 }
 
 function toLowercase() {
@@ -301,16 +354,15 @@ function framesForWord(text) {
 // Генерация
 // ------------------------------------------------------------------
 async function generate() {
-  generatedBlob = null;
-  lastXmlDoc = null;
-  $('downloadBtn').disabled = true;
+  clearPreview(); // Сбрасываем предыдущий предпросмотр и блоб
 
   try {
     const fileInput = $('xmlFile');
     const xmlText = fileInput.files.length ? await fileInput.files[0].text() : DEFAULT_TEMPLATE;
 
     const projectName = ($('projectName').value || '').trim() || 'Lyrics Animation';
-    const syllableMode = $('syllableMode').checked;
+    const syllableMode = $('syllableMode').checked || !!$('twoSyllableMode')?.checked;
+    const twoSyllable = !!$('twoSyllableMode')?.checked;
     const lowercaseTemplate = $('lowercaseTemplate').checked;
 
     const xmlDoc = new DOMParser().parseFromString(xmlText, 'application/xml');
@@ -338,7 +390,7 @@ async function generate() {
     // -------- РЕЖИМ А: Слои из шаблона --------
     if (prefilledMode) {
       let blocks = [];
-      
+
       if (hasTextInXml) {
         blocks = textLayers.map(l => {
           let txt = getTextFromNode(l);
@@ -359,7 +411,7 @@ async function generate() {
 
         let st = 0;
         let et = 0;
-        
+
         const sourceLayer = i < textLayers.length ? textLayers[i] : textLayers[textLayers.length - 1];
 
         if (i < textLayers.length) {
@@ -367,29 +419,29 @@ async function generate() {
           et = parseInt(textLayers[i].getAttribute('endTime'), 10) || (st + 1000);
         } else {
           st = currentMs;
-          et = st + 3000; 
+          et = st + 3000;
         }
 
         const durationMs = Math.max(1, et - st);
-        const steps = lineStepsFromBlock(block, syllableMode);
+        const steps = lineStepsFromBlock(block, syllableMode, twoSyllable);
         const weights = steps.map(s => baseFramesForWord(s.delta));
         const totalWeight = weights.reduce((a, b) => a + b, 0) || 1;
-        
+
         let cumMs = st;
-        
+
         for (let j = 0; j < steps.length; j++) {
           const stepSt = Math.round(cumMs);
           cumMs += (weights[j] / totalWeight) * durationMs;
           let stepEt = Math.round(cumMs) - 1;
-          
+
           if (j === steps.length - 1) {
             stepEt = et;
           }
-          
-          layers.push({ 
-            id: layerId++, 
-            text: steps[j].text, 
-            startTime: stepSt, 
+
+          layers.push({
+            id: layerId++,
+            text: steps[j].text,
+            startTime: stepSt,
             endTime: stepEt,
             templateNode: sourceLayer
           });
@@ -409,19 +461,19 @@ async function generate() {
       const templateLayer = textLayers[0];
 
       for (const block of blocks) {
-        const steps = lineStepsFromBlock(block, syllableMode);
+        const steps = lineStepsFromBlock(block, syllableMode, twoSyllable);
         for (let i = 0; i < steps.length; i++) {
           const isLast = i === steps.length - 1;
           const st = Math.round(currentMs);
           let frames = framesForWord(steps[i].delta);
-          if (isLast) frames += 12; 
+          if (isLast) frames += 12;
           currentMs += frames * frameMs;
           const et = Math.round(currentMs) - 1;
-          
-          layers.push({ 
-            id: layerId++, 
-            text: steps[i].text, 
-            startTime: st, 
+
+          layers.push({
+            id: layerId++,
+            text: steps[i].text,
+            startTime: st,
             endTime: et,
             templateNode: templateLayer
           });
@@ -430,7 +482,7 @@ async function generate() {
 
       const totalTime = layers.length ? layers[layers.length - 1].endTime + 1 : 0;
       scene.setAttribute('totalTime', String(totalTime));
-      
+
       const audio = scene.querySelector('audio');
       if (audio) {
         const audioEnd = parseInt(audio.getAttribute('endTime'), 10) || totalTime;
@@ -446,7 +498,7 @@ async function generate() {
       node.setAttribute('startTime', String(layer.startTime));
       node.setAttribute('endTime', String(layer.endTime));
       node.setAttribute('label', layer.text.length > 60 ? layer.text.slice(0, 60) + '…' : layer.text);
-      
+
       setTextToNode(node, layer.text);
       scene.appendChild(node);
     }
@@ -457,14 +509,15 @@ async function generate() {
     renderPreview(layers);
     $('previewCard').hidden = false;
     $('downloadBtn').disabled = false;
+    $('clearBtn').disabled = false;
 
     const statusParts = [];
     if (prefilledMode) {
       statusParts.push(hasTextInXml ? 'Текст из XML' : 'Текст из поля');
     }
     statusParts.push(`${layers.length} слоёв`);
-    if (syllableMode) statusParts.push('слоги');
-    
+    if (syllableMode) statusParts.push(twoSyllable ? '2 слога' : 'слоги');
+
     showStatus(statusParts.join(' · '), 'success');
   } catch (err) {
     console.error(err);
@@ -475,18 +528,16 @@ async function generate() {
 // ------------------------------------------------------------------
 // Логика разбиения блока на шаги
 // ------------------------------------------------------------------
-function lineStepsFromBlock(block, syllableMode) {
+function lineStepsFromBlock(block, syllableMode, twoSyllable) {
   const lines = block.split('\n');
   const steps = [];
-  
-  let accumulatedWords = []; 
+
+  let accumulatedWords = [];
   let currentLineWords = [];
 
   for (let l = 0; l < lines.length; l++) {
-    let words = lines[l].trim().split(/\s+/).filter(Boolean);
-    words = processWords(words);
-    
-    if (words.length === 0) {
+    const rawTokens = tokenizeProtected(lines[l].trim());
+    if (rawTokens.length === 0) {
       if (l < lines.length - 1 && !accumulatedWords.join('\n').endsWith('\n')) {
         accumulatedWords.push(currentLineWords.join(' '));
         currentLineWords = [];
@@ -494,25 +545,61 @@ function lineStepsFromBlock(block, syllableMode) {
       continue;
     }
 
+    // Объединяем короткие предлоги (в, к) со следующим словом,
+    // но защищённые токены не трогаем.
+    const words = [];
+    let prefix = '';
+    for (let i = 0; i < rawTokens.length; i++) {
+      const tok = rawTokens[i];
+      if (tok.protected) {
+        words.push({ text: prefix + tok.text, protected: true });
+        prefix = '';
+        continue;
+      }
+      if (/^(в|к)$/i.test(tok.text) && i + 1 < rawTokens.length) {
+        prefix += tok.text + ' ';
+        continue;
+      }
+      const isOnlyPunct = /^[^\wа-яёА-ЯЁ]+$/i.test(tok.text);
+      if (isOnlyPunct && words.length > 0 && !prefix) {
+        const isDash = ['-', '—', '–'].includes(tok.text);
+        words[words.length - 1].text += (isDash ? ' ' : '') + tok.text;
+        continue;
+      }
+      words.push({ text: prefix + tok.text, protected: false });
+      prefix = '';
+    }
+    if (prefix) words.push({ text: prefix.trim(), protected: false });
+
     for (let w = 0; w < words.length; w++) {
-      const word = words[w];
-      const parts = syllableMode ? syllabify(word) : [word];
+      const wordObj = words[w];
+      const word = wordObj.text;
+
+      // Защищённое слово — целиком, без слогоделения
+      const parts = wordObj.protected
+        ? [word]
+        : twoSyllable
+          ? syllabifyTwo(word)
+          : syllableMode
+            ? syllabify(word)
+            : [word];
+
       let wordAccumulated = '';
 
       for (let p = 0; p < parts.length; p++) {
         wordAccumulated += parts[p];
-        
+
         if (p === parts.length - 1) {
           currentLineWords.push(wordAccumulated);
         }
 
         let displayLines = [...accumulatedWords];
         let tempLine = [...currentLineWords];
-        
+
         if (p < parts.length - 1) {
           tempLine.push(wordAccumulated);
         } else {
-          tempLine.pop(); 
+          tempLine.pop();
           tempLine.push(wordAccumulated);
         }
 
@@ -522,58 +609,37 @@ function lineStepsFromBlock(block, syllableMode) {
 
         steps.push({ text: displayText, delta: parts[p] });
       }
-      
+
       if (w === words.length - 1) {
         accumulatedWords.push(currentLineWords.join(' '));
         currentLineWords = [];
       }
     }
   }
-  
+
   return steps;
 }
 
-function processWords(words) {
-  let result = [];
-  let prefix = "";
-
-  for (let i = 0; i < words.length; i++) {
-    let w = words[i];
-    
-    if (/^(в|к)$/i.test(w) && i + 1 < words.length) {
-      prefix += w + " ";
-      continue;
-    }
-
-    const isOnlyPunct = /^[^\wа-яёА-ЯЁ]+$/i.test(w);
-    if (isOnlyPunct && result.length > 0 && !prefix) {
-      const isDash = ['-', '—', '–'].includes(w);
-      result[result.length - 1] += (isDash ? ' ' : '') + w;
-      continue;
-    }
-
-    result.push(prefix + w);
-    prefix = "";
-  }
-
-  if (prefix) result.push(prefix.trim());
-  
-  return result;
-}
-
 // ------------------------------------------------------------------
-// Упрощённое слогоделение (кириллица)
+// Слогоделение (Кириллица + Английский)
 // ------------------------------------------------------------------
 function syllabify(word) {
   if (!word) return [word];
-  const vowels = 'аеёиоуыэюяАЕЁИОУЫЭЮЯ';
+
+  // Проверяем, является ли слово латиницей (английским)
+  const isLatin = /^[a-zA-Z]+$/.test(word);
+  // Для английского берем стандартные гласные + y
+  const vowels = isLatin ? 'aeiouyAEIOUY' : 'аеёиоуыэюяАЕЁИОУЫЭЮЯ';
+
   const lower = word.toLowerCase();
   if (![...lower].some(c => vowels.includes(c))) return [word];
+
   const positions = [];
   for (let i = 0; i < lower.length; i++) {
     if (vowels.includes(lower[i])) positions.push(i);
   }
   if (positions.length <= 1) return [word];
+
   const syllables = [];
   let start = 0;
   for (let i = 0; i < positions.length - 1; i++) {
@@ -584,6 +650,7 @@ function syllabify(word) {
     while (j < v2) {
       clusterUnits.push(j);
       j++;
+      // Для английского (и кириллицы) мягкие знаки не разрываются
       while (j < v2 && 'ьъйЬЪЙ'.includes(word[j])) j++;
     }
     const n = clusterUnits.length;
@@ -596,6 +663,14 @@ function syllabify(word) {
   }
   syllables.push(word.slice(start));
   return syllables;
+}
+
+// Альтернативный режим: слово режется один раз — первый слог, затем весь остаток.
+// Например: «пожаловать» → [«по», «жаловать»].
+function syllabifyTwo(word) {
+  const sylls = syllabify(word);
+  if (sylls.length <= 1) return [word];
+  return [sylls[0], sylls.slice(1).join('')];
 }
 
 // ------------------------------------------------------------------
@@ -638,7 +713,13 @@ function showStatus(msg, type = 'info') {
   s.className = msg ? 'status ' + type : 'status';
 }
 
+// ------------------------------------------------------------------
+// Предпросмотр
+// ------------------------------------------------------------------
 function renderPreview(layers) {
+  // Останавливаем предыдущий цикл предпросмотра, если он был
+  clearTimeout(previewTimeoutId);
+
   const box = $('preview');
   let i = 0;
   const tick = () => {
@@ -653,14 +734,17 @@ function renderPreview(layers) {
         <div class="layer-text">${escapeHtml(l.text)}</div>
         <div class="layer-meta">id=${l.id} · ${l.startTime}–${l.endTime} мс (${dur} мс)</div>
       </div>`;
-    setTimeout(tick, Math.min(dur, 600));
+    // Записываем ID таймера, чтобы можно было его отменить
+    previewTimeoutId = setTimeout(tick, Math.min(dur, 600));
   };
   tick();
 }
 
 function download() {
   if (!generatedBlob) return;
-  triggerDownload(generatedBlob, 'lyrics_animation.xml');
+  const title = lastXmlDoc?.querySelector('scene')?.getAttribute('title') || 'lyrics_animation';
+  const base = sanitizeFilename(title);
+  triggerDownload(generatedBlob, `${base}_lyrics.xml`);
 }
 
 // ------------------------------------------------------------------

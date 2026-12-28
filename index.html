@@ -66,27 +66,41 @@
   </p>
 </div>
   <div>
-    <label class="toggle">
-      <input type="checkbox" id="syllableMode" />
-      <span class="toggle-slider"></span>
-      <span class="toggle-label">Разбиение по слогам</span>
-    </label>
-    <p class="hint">
-      Каждое слово появляется отдельно. 1–2 буквы → 6 кадров, 3–5 → 10, 6+ → 2n+1.
-      <br>Последний слой строки +12 кадров (сдвигает следующую строку).
-    </p>
-  </div>
-</section>
+  <div>
+  <label class="toggle">
+    <input type="checkbox" id="syllableMode" />
+    <span class="toggle-slider"></span>
+    <span class="toggle-label">Разбиение по слогам</span>
+  </label>
+
+  <label class="toggle" style="margin-top:0.6rem">
+    <input type="checkbox" id="twoSyllableMode" />
+    <span class="toggle-slider"></span>
+    <span class="toggle-label">2 слога</span>
+  </label>
+
+  <p class="hint">
+    Каждое слово появляется отдельно. 1–2 буквы → 6 кадров, 3–5 → 10, 6+ → 2n+1.
+    <br>«2 слога» — слово режется один раз: первый слог, затем весь остаток
+    (<code>по</code> → <code>пожаловать</code>).
+    <br>Слово в <code>/слэшах/</code> не разбивается на слоги и пишется целиком:
+    <code>я не могу без /тебяяяяяяяяяяя/</code>.
+    <br>Последний слой строки +12 кадров (сдвигает следующую строку).
+  </p>
+</div>
 
     <section class="card actions">
       <button id="generateBtn">Сгенерировать XML</button>
       <button id="downloadBtn" disabled>Скачать XML</button>
     </section>
 
-    <section class="card" id="previewCard" hidden>
-      <label>Предпросмотр</label>
-      <div id="preview" class="preview"></div>
-    </section>
+   <section class="card" id="previewCard" hidden>
+  <div class="label-row">
+    <label>Предпросмотр</label>
+    <button type="button" id="clearBtn" class="btn-danger btn-sm">Стереть / Стоп</button>
+  </div>
+  <div id="preview" class="preview"></div>
+</section>
 
     <div id="status" class="status"></div>
   </div>

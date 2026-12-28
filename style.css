@@ -473,3 +473,10 @@ button:disabled {
 #speedRow.is-disabled button {
   cursor: not-allowed;
 }
+.btn-danger {
+  background: #ef4444;
+  color: #fff;
+}
+.btn-danger:hover:not(:disabled) {
+  background: #dc2626;
+}
